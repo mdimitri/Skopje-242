@@ -26,6 +26,29 @@ PHRASES = [TXT("selfie.0001"), TXT("selfie.0002"), TXT("selfie.0003"), TXT("self
            TXT("selfie.0006"), TXT("selfie.0007"), TXT("selfie.0008"), TXT("selfie.0009"), TXT("selfie.0010")]
 
 
+def flight_near(world, cam, aspect, base):
+    """Expand depth precision only when the whole chase near plane has room."""
+    x,y,z = cam.position.x, cam.position.y, cam.position.z
+    near = min(4.,(y-world.ground_y(x,z)-24.)*.2)
+    if near<=base:
+        return base
+    # A sphere around the eye enclosing all four near corners is conservative
+    # for free-look rotations too. Use actual visual bounds, including Ultra.
+    radius = math.hypot(1., math.tan(math.radians(cam.fovy*.5))*math.hypot(1.,aspect))
+    size = world.chunk
+    cx,cz = math.floor(x/size),math.floor(z/size)
+    for i in range(cx-1,cx+2):
+        for j in range(cz-1,cz+2):
+            for lo,hi,_ in world.chunks.get((i,j),{}).get("lod",()):
+                if hi[1] < y-near*radius-1.:
+                    continue
+                gap = max(lo[0]-x,x-hi[0],lo[1]-y,y-hi[1],lo[2]-z,z-hi[2])
+                near = min(near,(gap-1.)/radius)
+                if near<=base:
+                    return base
+    return near
+
+
 def _mix(a, b, k):
     return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
 

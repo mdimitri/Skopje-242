@@ -672,7 +672,7 @@ class Renderer:
         vx, vy, vz = c.vx, c.vy, getattr(c, "vz", 0.0)
         sp = math.sqrt(vx * vx + vy * vy + vz * vz)
         now = time.time()
-        n_want = int(min(140, sp * 4.0)) if sp > 2.0 else 0
+        n_want = int(min(64, sp * 1.5)) if sp > 2.0 else 0
         rnd = np.random.random
         while len(pts) < n_want:                              # new streaks ahead of / round the machine, where it is going
             lead = 0.6
@@ -681,17 +681,21 @@ class Renderer:
         del pts[n_want:]
         if sp < 0.1:
             return
-        L = min(6.0, 0.12 * sp + 0.4)                          # streak length grows with speed
+        # Distance travelled during a short shutter exposure. Long double
+        # lines used to obscure the street and skyline in fast flight.
+        L = sp/60.
         ux, uy, uz = vx / sp, vy / sp, vz / sp
         keep = []
+        RL.rlBegin(RL.RL_LINES)
         for q in pts:
             if now > q[3] or (q[0] - c.x) ** 2 + (q[1] - c.y) ** 2 > 45 ** 2:
                 continue
             keep.append(q)
-            a = int(210 * min(1.0, (now - q[4]) / 0.2) * min(1.0, (q[3] - now) / 0.3))
-            col_ = rl.Color(240, 246, 255, a)
-            for o_ in (0.0, 0.06):                                # two lines side by side: visible from high up
-                rl.draw_line_3d(V3(q[0] + o_, q[2], q[1]), V3(q[0] + o_ - ux * L, q[2] - uz * L, q[1] - uy * L), col_)
+            a = int(68 * min(1.0, (now - q[4]) / 0.2) * min(1.0, (q[3] - now) / 0.3))
+            RL.rlColor4ub(240,246,255,a)
+            RL.rlVertex3f(q[0],q[2],q[1])
+            RL.rlVertex3f(q[0]-ux*L,q[2]-uz*L,q[1]-uy*L)
+        RL.rlEnd()
         pts[:] = keep
 
     def _proj_shadow(self, m, M, gy, a):
@@ -1638,10 +1642,9 @@ class Renderer:
                                                  fade_width=2700. if self.heli_view else farview.FADE)
                 skyline = self.farview.skyline
                 if skyline and (mirror or not lod):
-                    for key in skyline.queue:
-                        skyline.draw(key,fr)
+                    skyline.draw_all(fr)
             if lod and show_meshes:
-                if (detail or (skyline and skyline.queue)) and not mirror and has_po:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
+                if (detail or (skyline and (skyline.queue or skyline.exteriors))) and not mirror and has_po:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
                     hall = getattr(sim.walker, "roof", None) is not None     # its shelves would show through the walls
@@ -1665,20 +1668,11 @@ class Renderer:
                                     draw_mesh(m.meshes[0], m.materials[0], ident)
                             else:
                                 draw_model(m, ZERO, 1.0, WHITE)
-                        if skyline and skyline.queue:
-                            # Nearby walls are already in depth. Reuse facade jitter and history.
+                        if skyline:
+                            # Test against the current street depth with the same facade jitter.
                             gl_["polyoffset"](0.,0.)
                             depth = getattr(self,"opaque_depth",None)
-                            occlude = depth and depth[0] and skyline.gpu and cam.projection == rl.CAMERA_PERSPECTIVE
-                            use_tiles = occlude and skyline.visible_faces() >= 65536
-                            if use_tiles:
-                                skyline.gpu.begin_depth(*depth)
-                            try:
-                                for key in skyline.queue:
-                                    skyline.draw(key,fr)
-                            finally:
-                                if use_tiles:
-                                    skyline.gpu.end_depth()
+                            skyline.draw_all(fr,depth if cam.projection == rl.CAMERA_PERSPECTIVE else None)
                         rl.rl_draw_render_batch_active()
                     finally:
                         if offset:
@@ -1686,8 +1680,7 @@ class Renderer:
                             rl.rl_set_matrix_projection(projection)
                         gl_["disable"](0x8037)
                 if skyline and not mirror and not has_po:
-                    for key in skyline.queue:
-                        skyline.draw(key,fr)
+                    skyline.draw_all(fr)
                 if decals and not mirror:
                     rl.rl_draw_render_batch_active()
                     rl.rl_disable_depth_mask()

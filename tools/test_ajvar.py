@@ -35,6 +35,21 @@ class Stove(unittest.TestCase):
             courts.update(sim,.01,True,None)
             self.assertIsNone(courts.request)
 
+    def test_first_visible_batch_has_no_uploads(self):
+        from sandboxes.activities.ajvar import city
+        w = SimpleNamespace(ground_y=lambda x,z:0.)
+        courts = city.Courtyards([(0.,0.)])
+        courts.visible = courts.locations
+        courts.open = True
+        cache = {}
+        with patch.object(city,"rl"), patch.object(city.street,"rl"), patch.object(city.street,"build") as build:
+            city.street.prepare(cache,lambda:None)
+            self.assertEqual(len(cache),8)
+            build.reset_mock()
+            for courts.clock in range(110):
+                courts.draw(w,[],cache)
+            build.assert_not_called()
+
     def test_live_markers(self):
         from sandboxes.activities.ajvar import city
         w = SimpleNamespace(walk_spawn=True,hx=1e5,hy=1e5,ground_y=lambda x,z:0.,

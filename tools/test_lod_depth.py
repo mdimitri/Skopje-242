@@ -54,7 +54,23 @@ void main(){fragColor=vertexColor; gl_Position=mvp*vec4(vertexPosition,1.);}"""
     before, after = errors(rt,old), errors(rt,gl3d.DETAIL_VS)
     print("rear pixels",before,after)
     flight = []
-    for near in (.5,4.):
+    from types import SimpleNamespace
+    from selfie import flight_near
+    world = SimpleNamespace(ground_y=lambda x,z:0.,chunk=120,chunks={})
+    cam = SimpleNamespace(position=rl.Vector3(-1.,60.,0.),fovy=68.)
+    def chase():
+        return flight_near(world,cam,16/9,.5)
+    assert chase()==4.
+    world.chunks[(0,0)] = {"lod":[((0,0,-10),(60,62,20),())]}
+    assert chase()==.5  # roof in neighbouring cell
+    cam.position.x = -5.
+    assert .5<chase()<4.
+    cam.position.y = 90.
+    assert chase()==4.
+    cam.position.y = 16.
+    assert chase()==.5
+    cam.position.y = 90.
+    for near in (.5,chase()):
         rl.rl_set_clip_planes(near,32000.)
         flight.append(errors(rt,gl3d.DETAIL_VS,1500.,.20))
     print("rear pixels at 1500 m",flight)

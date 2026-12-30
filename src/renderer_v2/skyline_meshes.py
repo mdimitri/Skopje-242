@@ -1,4 +1,4 @@
-"""Stream real building meshes between the street and five-view captures."""
+"""Stream fine building meshes above the resident exterior or compatibility tier."""
 from itertools import groupby
 import math
 import os
@@ -27,6 +27,7 @@ class SkylineMeshes:
         self.driver = bind_graphics(RL)
         self.sites = {}
         self.ultra = set()
+        self.exteriors = None
         self.ready = {}
         self.pending = self.prefetch = self.upload = None
         self.partial = []
@@ -48,8 +49,7 @@ class SkylineMeshes:
                 continue
             records = ch["lod"]
             ultra = off >= 1 << 44
-            spans = material_spans(part for _,_,parts in records for part in parts
-                                   if part[0] not in (6,18,19))
+            spans = material_spans(part for _,_,parts in records for part in parts)
             boxes = [(tuple((a+b)*.5 for a,b in zip(lo,hi)), max(b-a for a,b in zip(lo,hi)))
                      for lo,hi,parts in records if not ultra or any(mat == 17 for mat,_,_ in parts)]
             if boxes and spans:
@@ -127,6 +127,10 @@ class SkylineMeshes:
         return candidates
 
     def select(self, keys, near, fr, fade_start):
+        if getattr(self,"exteriors",None):
+            # The next missing 0.2 square metre panel contributes less than
+            # 0.35 pixels beyond this depth. Include a chunk of lookahead.
+            fade_start = min(fade_start,fr.lod_fpx*math.sqrt(.2/.35)+self.world.chunk*1.415)
         table = getattr(self,"projection",None)
         candidates = (table.rank(self.sites,self.ultra,keys,near,self.selected,fr,fade_start)
                       if table else self._rank(keys,near,fr,fade_start))
@@ -202,7 +206,7 @@ class SkylineMeshes:
             parts.pop()
             if model is not None:
                 gl3d.set_texture(model,self.textures.get(NAMES[mat]) or self.textures["A"])
-                if mat != 3:
+                if mat != 3 or self.exteriors:
                     gl3d.apply_building_detail(model,mat)
                     surfacepack.bind(model)
                 if bounds is None:
@@ -242,6 +246,20 @@ class SkylineMeshes:
         if grouped and not self.gpu.draw_model(last,fr):
             RL.DrawMesh(last.meshes[0],last.materials[0],self.ident)
 
+    def draw_all(self,fr,depth=None):
+        tiles = depth if depth and depth[0] else None
+        use_tiles = tiles and self.gpu and self.visible_faces()>=65536
+        if use_tiles:
+            self.gpu.begin_depth(*tiles)
+        try:
+            for key in self.queue:
+                self.draw(key,fr)
+        finally:
+            if use_tiles:
+                self.gpu.end_depth()
+        if self.exteriors:
+            self.exteriors.draw(fr,tiles)
+
     def _cancel(self):
         if self.pending:
             self.pending[1].cancel()
@@ -259,6 +277,8 @@ class SkylineMeshes:
             self.prefetch[1].cancel()
             self.prefetch = None
         self.worker.shutdown(cancel_futures=True)
+        if self.exteriors:
+            self.exteriors.close()
         for models in self.ready.values():
             for model in models:
                 self._free(model)

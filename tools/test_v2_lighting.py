@@ -48,6 +48,16 @@ def check_tiles():
         for k in far._items:
             if len(k)==2:
                 assert ("T", k[0]//3, k[1]//3) not in far._items
+        expected = set(far._items)
+        far.skyline = SimpleNamespace(exteriors=True,close=lambda:None)
+        far.forest = SimpleNamespace(close=lambda:None)
+        far._compatibility()
+        assert far.captures is None
+        far._pk = None
+        far._plan(0.,0.,900.,1730.)
+        assert set(far._items)==expected
+        assert len(far._sp)==sum(len(k)==2 for k in expected)
+        assert all(len(k)==2 for k in far._items[:len(far._sp)])
     finally:
         far.close()
 

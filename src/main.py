@@ -1036,6 +1036,9 @@ def main():
     if modelpool._WORKERS > 4:
         modelpool.stop()
     gl3d.umbrella_models(loader.draw)
+    if not (a.demo or a.mp_host or a.mp_join):
+        from sandboxes.activities.ajvar import street as ajvar_street
+        ajvar_street.prepare(renderer.ajvar_models, loader.draw)
     lap("textures and startup models")
 
     while True:
@@ -1211,6 +1214,8 @@ def main():
         loader.rows = []
         loader.tick(.90, "Модели на хоризонтот")
         renderer.farview.install_roots(roots, loader.draw)
+        if renderer.foothills is not None and renderer.farview.terrain:
+            gl3d.set_texture(renderer.foothills,renderer.farview.terrain)
         log(f"[load] {len(roots)} resident building batches")
         del roots
         loader.tick(.95, "Осветлување на небото")
@@ -3657,10 +3662,7 @@ def main():
         if cp_on or sim.fishing:
             near_sv = 0.13
         elif renderer.heli_view and ch_on:
-            # At altitude the chase camera has ample clearance behind the rotor.
-            # Ease the near plane out to recover depth precision on distant facades.
-            clearance = cam.position.y - world.ground_y(cam.position.x, cam.position.z)
-            near_sv = max(near_sv, min(4., (clearance-100.)*.04))
+            near_sv = selfie_mod.flight_near(world,cam,sw/max(1,sh),near_sv)
         sim.view_rect = (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate (street, chase and helicopter views too: their rectangle is the streamed ring, so far cars in view are not stepped at 20 Hz)
         if sf_on:
             cfx_, cfz_ = cam.target.x - cam.position.x, cam.target.z - cam.position.z
@@ -3728,7 +3730,7 @@ def main():
             if not indoor_:
                 if fast_view and frame % 6:
                     if getattr(renderer, "farview", None) and renderer.farview.skyline:
-                        guard.run("farprep", renderer.farview.skyline.advance)
+                        guard.run("farprep", renderer.farview.advance)
                 else:
                     guard.run("farprep", renderer.prepare_far, cam, Hc)
             guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)

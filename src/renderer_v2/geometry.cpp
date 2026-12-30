@@ -11,6 +11,8 @@
 #define EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
+#include "exterior.h"
+
 struct Sphere { float x, y, z, radius; };
 struct Node {
     Sphere bounds, group, refined;
@@ -189,6 +191,59 @@ struct Pipeline {
 };
 
 struct Resident { unsigned vao, nodes, indices, count, corners; const Node* cpu; };
+
+
+// Resident architecture has a single shader and per-material VAOs. The GPU
+// writes the number of visible owners next to each material's command base.
+struct ExteriorBatch {
+    unsigned vao, first, capacity, pad;
+    const Material* material;
+};
+static_assert(sizeof(ExteriorBatch)==24, "exterior batch layout");
+using DrawCount = void(*)(unsigned,const void*,intptr_t,int,int);
+
+EXPORT void draw_exteriors(const Api& api, DrawCount draw, const ExteriorBatch* batches,
+                            unsigned count, unsigned commands, unsigned counters) {
+    constexpr unsigned indirect=0x8f3f, parameter=0x80ee;
+    const Shader& shader=batches[0].material->shader;
+    const int* loc=shader.loc;
+    Matrix projection=api.projection();
+    api.program(shader.id);
+    api.matrix(loc[6],api.mul(api.view(),projection));
+    if (loc[8]>=0) api.matrix(loc[8],projection);
+    float white[4]={1.f,1.f,1.f,1.f};
+    if (loc[12]>=0) api.uniform(loc[12],white,3,1);
+    api.bind(indirect,commands);
+    api.bind(parameter,counters);
+    unsigned textures[11]={};
+    for (unsigned j=0;j<count;++j) {
+        const ExteriorBatch& b=batches[j];
+        const Map* maps=b.material->maps;
+        if (loc[13]>=0) {
+            float rgba[4];
+            for (int k=0;k<4;++k) rgba[k]=maps[1].rgba[k]/255.f;
+            api.uniform(loc[13],rgba,3,1);
+        }
+        for (int i : {0,1,3,4,5,6,10}) {
+            if (j && textures[i]==maps[i].texture) continue;
+            api.slot(i);
+            textures[i]=maps[i].texture;
+            if (textures[i]) api.texture(textures[i]);
+            else api.untexture();
+        }
+        api.vao(b.vao);
+        draw(4,reinterpret_cast<const void*>(uintptr_t(b.first)*16),intptr_t(j*8+4),b.capacity,16);
+    }
+    api.unvao();
+    api.bind(parameter,0);
+    api.bind(indirect,0);
+    for (int i=10;i>=0;--i) if (textures[i]) {
+        api.slot(i);
+        api.untexture();
+    }
+    api.slot(0);
+    api.unprogram();
+}
 
 // Small batches spend more time on compute barriers than rasterization.
 // Evaluate precisely the same group tests and coalesce adjacent ranges.

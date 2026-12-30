@@ -12,17 +12,36 @@ affected stages. Old worlds and demo worlds without records retain legacy blocks
 
 `Renderer.prepare_far` runs before `present.begin`, alongside the other offscreen
 preparation passes. `farview.FarView` plans visible chunks outside streamed meshes
-and asks `buildinglod.Captures` to prepare them. Captures isolate each building by
+and requests the original meshes for the closest visible detail.
+Compatibility mode asks `buildinglod.Captures` to prepare the rest. Captures isolate each building by
 its spans, preserving facade materials, vertex shading, roof, relief and clutter.
 Four orthographic walls and one roof are packed into day and window-emission
 atlases. The emission capture uses `lightmap.WIN_FS` with black depth-writing
 occluders instead of discarded non-window surfaces. Capture targets must never be
 nested inside the scene target: `end_texture_mode` returns to the default target.
 
+## Resident exteriors
+
+On the Windows native indirect path, `FarView.root_arrays` builds an independent set of per-building, per-material pages using `renderer_v2/exteriors.py`. The inputs are the post-replacement world LOD spans, including Ultra material 17, plain solids, roofs, glass and decals. Merge runs only within the record. Gaps can contain unrelated street props. The startup cache depends on the world manifest, Ultra inventory key, cooker code and native DLL. The 2,928-chunk test city used roughly 1,074 MiB for vertex streams and ranges. Rebuilding the table can add tens of seconds to a cold load.
+
+`renderer_v2/exterior.h` optionally rasterizes nine temporary orthographic depth views per large material 17 span. This estimates exposure for ranking thin or obscured faces. Only original corners with full precision attributes enter the runtime pages. Consecutive coplanar pairs sharing two vertices receive the same area score. Protect small meshes, bronze, large panels and visible emissive features. The resident base keeps scores from 0.2 square metres upwards in half-octave area bins. This is a coverage heuristic. Unpaired thin triangles, recessed surfaces and small trim can still disagree with source geometry. It does not bound geometric error or guarantee crack-free cuts. The finer mesh stream remains important.
+
+`SkylineMeshes.draw_all` draws a completed streamed owner first. `ExteriorDraw` excludes only actually drawn near and fine chunks. Its page list is independent of the forest tile merge, eight-million-corner streaming limit and loading order. `submit.comp` tests bounds, current depth and projected area and selects one of 16 nested prefix lengths. A 96-byte range stores low and high XYZ interleaved with integer first corner and owner, followed by 16 uint counts. With ARB indirect parameters the high owner byte selects a material batch. One dispatch compacts commands into disjoint regions. `geometry.cpp:draw_exteriors` submits GPU counts directly, preserving the projection matrix and material slots. Without the count extension, the same cuts use fixed-size indirect groups. The facade shader receives the far fade only during this pass. Current shadow and reflection probes still use the separate root geometry. Compatibility mode and worlds without source spans still need the old path. Create the five-view capture shaders, target and worker only if resident exteriors are absent. When the exterior and forest are both resident, `FarView._items` ends with merged tree tiles tested entirely on the GPU. Its `_sp` array covers only the sorted individual chunks at the front. Keep the whole list for tree ownership. Test with `tools/test_v2_lighting.py`.
+
+Run `tools/test_exteriors.py` for ownership, source gaps, ordering and native versus fixed-command parity. The final sky pass is depth-tested. In the terrain transition, uncovered pixels must retain clear depth to avoid black mountain edges.
+
+## Street surfaces in flight
+
+`renderer_v2/streets.py` prepares a separate mipmapped terrain colour texture on the loader worker when a world has 3D roads and surface tiles. Keep the HUD overview independent. The city texture uses land-use triangles, the same apartment-block definition, lawn radius, noise and wear as yardground, courtyard beds, watercourses, and the 0.5 m surface height grid with yard paving installed. One 2 m texel integrates sixteen grid samples. Both distance bands use the mean sun bleaching from `gl3d.SOLID_FS` and its median grass tint. Raw asphalt and lawn colours create dark blue and bright green seams at the handover. The shader lights it on the existing foothill mesh and preserves the terrain's aerial perspective. Its cache includes the world, Ultra identity, yard keys and raster code.
+
+For a closer band, the street stream reuses the actual material 3 positions for asphalt, markings, raised paving, verges and median tops. Exclude building spans, identify the 35 cm planted tops with `bake._median_grass`, and publish only outside chunks drawn by the regular street pass. The local model owns close wear, flower and coping geometry and roadwear's draped paint. The distance pass uses baked paint at its source height with one further depth bias for long sight lines. It leaves RoadNet geometry, routing, collision, driving behaviour and the minimap untouched. Loading order can temporarily expose the lower resolution texture.
+
+The full material and street stream share `renderer_v2/shaders/streets.glsl`. The square root of the pixel footprint area on the world surface drives the blend from 0.16 to 0.42 m, with a near-distance guard. The detailed shader skips weathering and repair lookups on fully filtered asphalt, paint and lawns. The near reflection range is preserved in wet weather. Keep the street shader registered with sun and lamp maps, and check dry and wet GPU parity with `tools/test_street_lod.py`. The terrain texture stores approximate albedo only. Update its palette when the average material changes. Test `tools/test_street_lod.py`, `tools/test_road_paint.py` and `tools/test_road_network.py` and inspect the Jane Sandanski flight across streaming boundaries.
+
 ## Geometry beyond streamed chunks
 
-Before choosing captures, `renderer_v2/skyline_meshes.py` selects visible
-Ultra chunks using projected building extent at capped focal length. Refresh
+For the finer tier, `renderer_v2/skyline_meshes.py` selects visible
+Ultra chunks using projected building extent at capped focal length. Limit extra fine detail on top of resident exteriors using focal length and the projected area of a 0.2 square metre panel, plus a chunk of lookahead. Refresh
 selection every 80 ms, enter at 20 px, leave below 14 px. Weight by distance
 from screen centre and estimated upload cost, with a 15% retention bonus.
 After admission, schedule reads by the sum of squared centre-weighted
@@ -44,8 +63,8 @@ Ultra chunks can exempt a distant tile from merging. Never submit the footprint 
 Keep a source budget of eight million corners (192 MB of vertex attributes
 before reductions). One chunk uploads at a time. The previous representation
 stays visible until the whole replacement is ready. Spare capacity retains
-recent meshes. Large or over-budget views can still fall back to captures
-and footprint blocks. The main view draws the queue after nearby opaque
+recent meshes. On the native exterior path, large and over-budget views keep their
+resident pages. Compatibility views can fall back to captures and footprint blocks. The main view draws the queue after nearby opaque
 buildings with the same facade jitter and temporal reconstruction.
 
 On Windows with indirect draws enabled, `renderer_v2/clusters.py` sorts
@@ -70,7 +89,7 @@ Run tools/test_skyline_meshes.py --museum to isolate the museum, archives and co
 cancellation between independent world-coordinate dot products. Bind
 matProjection on custom indirect submissions too. This improves depth
 stability but cannot separate coincident planes. The helicopter chase view
-also increases the near plane gradually up to 4 m at 200 m ground clearance.
+uses `selfie.flight_near` to increase the near plane to 4 m by 44 m of ground clearance. Nearby visual building bounds constrain the entire plane during free look.
 The cockpit keeps its own near plane. For perspective cameras with depth
 of field enabled, Present.set_dof caps background blur using a thin lens
 with a 24 mm sensor height and f/1.8 aperture. The old focus band and
@@ -225,4 +244,6 @@ After the shared yard index is ready, two terrain workers look ahead up to four 
 
 Market counters use modelpool jobs. The renderer caches each row’s stall positions, ground heights and heading once per world, keeping produce and shoppers on the same board. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only. Only a non-null walker ID in actor slot 14 can select the live hero. A courtyard cook has a shorter tuple ending in an empty carried-item slot. An absent player in a vehicle must never match that empty slot. Test this case with tools/test_frame_caches.py.
 
-Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4` for the six daytime stress routes. Use `--lean` in place of `--gpu` to omit pass wrappers, hardware polling and draw counters. The instrumented benchmark keeps one NVIDIA sampler process for the capture. The selected, resident, near and drawn counts can overlap since the street owns nearby meshes. Inspect logs for errors in that mode. With `--shots PREFIX`, each route captures PNGs at 60% and 90% of the settling window. Image export runs after the measurement window so PNG encoding cannot delay the arrival of the next chunk. Compare pending_at_player with owners_at_player for the padded Ultra footprints on the profiled route. An indoor simulation flag alone does not establish that the hall is drawn. Check segment kmh and GTC inside_frames as well as frame times. The benchmark uses scripted controls with fixed simulation steps. Wall-time windows cover different distances at different frame rates. GPU timestamp spans include submission gaps and cannot be summed with CPU spans to estimate latency.
+Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4 --tag routes` for seven daytime stress routes. `--lean` omits pass wrappers, hardware polling and draw counters. The first six routes use scripted controls with fixed simulation steps. Wall-time windows can cover different distances at different frame rates. Check kmh, GTC inside_frames, visible images and pending_at_player. GPU timestamp spans include submission gaps. The seventh follows the westbound road from Novo Lisiče through the Bato junction to Tri Biseri. The real helicopter and chase camera use a scripted spline at 175 km/h over approximately 1,855 m, with a descending height profile. `--jane-flight` runs only this flight. Warm all eight street props with `ajvar.street.prepare` on the loading screen. First sight of a courtyard at around 1,555 m along the flight otherwise triggers synchronous procedural geometry and texture creation. Run `tools/test_ajvar.py` for the whole cooking cycle.
+
+`--shots PREFIX` saves two settling frames on each of the first six routes and five in-flight views with camera metadata on the seventh. Keep a separate timing run without screenshots. `--jane-flight --flight-qa --shots PREFIX` invokes `tools/flight_qa.py` during the live skyline pass. It copies the current colour and depth to a second framebuffer, draws original building runs there, and compares with the active skyline on the original framebuffer before sky, actors, HUD and display processing. Near geometry is shared. The union of pixels changed by either pass defines the error mask. The source draw and readbacks invalidate performance results for that run.

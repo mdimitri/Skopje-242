@@ -118,8 +118,13 @@ vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
     return pow(max(lit,vec3(0.)),vec3(1./2.2))*lampLevel(lampTint);
 }
 
-// Adapter for live city pages. Convert V1's legacy fields once at the shader boundary.
+// The resident exterior batch uses the same shading and the city's outer fade.
+uniform vec4 exteriorFade;
 void main(){
+    if(exteriorFade.w>0.) {
+        float grain=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+        if(length(wp.xz-exteriorFade.xy)>mix(exteriorFade.z,exteriorFade.w,grain)) discard;
+    }
     vec3 N=normalize(cross(dFdx(wp),dFdy(wp)));
     vec3 V=normalize(wetView-wp);
     bool wall=abs(N.y)<0.6;

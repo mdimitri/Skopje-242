@@ -18,10 +18,14 @@ ACTIVE = None
 @lru_cache(None)
 def library():
     lib = c.CDLL(str(Path(__file__).with_suffix(".dll")))
+    lib.exterior_levels.argtypes = [U,P,P,P,I]
+    lib.exterior_levels.restype = I
     lib.build_geometry.argtypes = [U,P,P,P,P,c.POINTER(P),c.POINTER(U),c.POINTER(P),c.POINTER(U)]
     lib.build_geometry.restype = P
     lib.free_geometry.argtypes = [P]
     lib.free_geometry.restype = None
+    lib.draw_exteriors.argtypes = [P,P,P,U,U,U]
+    lib.draw_exteriors.restype = None
     lib.draw_geometry.argtypes = [P]*5
     lib.draw_geometry.restype = c.c_bool
     return lib

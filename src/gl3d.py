@@ -5658,7 +5658,8 @@ void main(){
   finalColor = vec4(c, base.a);
 }"""
 # the road / prop mesh (one material for both): only flat dark-grey surfaces get the road wear, walls and trees stay as baked
-ROAD_WEAR = """
+STREET_BASE = renderer_v2.shader("streets.glsl")
+ROAD_WEAR = STREET_BASE + """
 // The street here (roadwear.py): x = metres to the kerb, y = half the width, zw = across it, as cos and sin of twice the angle.
 vec4 street(){
   float seen = 1.0 - smoothstep(280.0, 400.0, distance(wp, wetView));
@@ -5705,7 +5706,7 @@ vec3 lanes(vec4 st){
 // Sun-bleached asphalt: silt in the gutter, a film of dust thinning out towards the lanes, tyres that sweep and polish their paths.
 vec3 dusty(vec3 c, vec4 st, float wetK, vec3 age, vec3 lane){
   float fine = _pnVal(wpos * 6.1) * 0.6 + _pnVal(wpos * 19.0) * 0.4;
-  c = mix(c, vec3(0.385, 0.378, 0.360), 0.56 + 0.16 * age.x + 0.10 * age.y);
+  c = binder(c, age.xy);
   c *= 0.96 + 0.08 * age.z;
   c *= 1.0 - lane.x * (0.02 + 0.09 * age.z + 0.05 * age.y) - lane.z * 0.05 * age.z;                                 // rubber, and oil dripped between the wheels
   float reach = clamp(st.y * (0.10 + 0.08 * age.x + 0.14 * age.y), 0.35, 2.0);
@@ -5766,6 +5767,31 @@ vec4 runningWater(vec4 run, float much, float px, float stone, float relief){
 SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELIEF + ROAD_WEAR + RUNOFF + """void main(){
   vec4 base = colDiffuse * fragColor;                              // (texture0 holds the shape of the street)
   float paint = step(distance(base.rgb, vec3(236.0, 233.0, 216.0) / 255.0), 0.006);          // road_candidate.PAINT, laid over asphalt
+  // A pixel's world-space footprint controls the handover, independently
+  // of whether the detailed chunk or the street stream owns the surface.
+  vec3 area = cross(dFdx(wp), dFdy(wp));
+  vec3 nrm = normalize(area);
+  float footprint = sqrt(length(area));
+  float dist = length(wp - wetView);
+  float filtered = 0.;
+  vec4 average = vec4(0.);
+  if (footprint > .16 && dist > 85. && abs(nrm.y) > .92 && fragTexCoord.y < 42.) {
+    vec3 rgb = base.rgb * 255.;
+    vec2 delta = abs(rgb.rb - rgb.g * vec2(57.,66.) / 61.);
+    bool tar = rgb.g > 30. && rgb.g < 70. && max(delta.x,delta.y) < 2.1;
+    bool lawn = distance(rgb,vec3(94.,146.,72.)) < .5 || distance(rgb,vec3(109.,135.,80.)) < .5;
+    if (tar || lawn || paint > .5) {
+      // Preserve the near water film throughout its reflection range.
+      filtered = smoothstep(.16,.42,footprint) * smoothstep(85.,165.,dist);
+      if (wetInfo.x > .005) filtered *= smoothstep(180.,280.,1./gl_FragCoord.w);
+      average = streetAverage(base.rgb,footprint);
+      if (filtered >= 1.) {
+        vec3 n = nrm.y < 0. ? -nrm : nrm;
+        finalColor = vec4(rainHaze(streetLight(average.rgb,n,n,average.a),dist),base.a);
+        return;
+      }
+    }
+  }
   base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
   float aged = 0.0, lost = 0.0;
   float upkeep = 0.0;
@@ -5814,7 +5840,6 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
     lost *= 1.0 - gap.x * gap.y;
   }
   vec3 c = base.rgb;
-  vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
   float lum = dot(c, vec3(0.333));
   float grey = 1.0 - clamp((max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) * 9.0, 0.0, 1.0);
   float road = grey * (1.0 - smoothstep(0.38, 0.52, lum)) * step(0.92, abs(nrm.y)) * (1.0 - laid);
@@ -5836,7 +5861,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
     float zone = smoothstep(0.18, 0.82, _pnVal(wpos / 360.0 + vec2(17.3, 9.6)));
     float remaining = mix(0.54, 0.66, zone);
     float paintAlpha = 1.0 - (1.0 - intact) * ROAD_WEAR_SCALE * (2.0 * (1.0 - remaining));
-    c = mix(c, mix(vec3(0.70, 0.69, 0.645), vec3(0.56, 0.55, 0.51), grime), paintAlpha * (1.0 - max(mended.x, mended.y)));         // the digging took the paint too
+    c = mix(c, lanePaint(grime), paintAlpha * (1.0 - max(mended.x, mended.y)));         // the digging took the paint too
   }
   float flatSurface = step(0.92, abs(nrm.y));
   float sw = smoothstep(0.53, 0.60, lum) * (1.0 - smoothstep(0.78, 0.83, lum))
@@ -5844,7 +5869,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
              * flatSurface * (1.0 - road);                        // warm pale concrete: sidewalks, islands and ramps
   sw = max(sw, laid * flatSurface);
   float grass = smoothstep(0.05, 0.105, base.g - max(base.r, base.b)) * flatSurface;
-  if (grass > 0.01) c = mix(c, vec3(c.r * 0.76 + 0.02, c.g * 0.74, c.b * 0.64), grass);
+  if (grass > 0.01) c = mix(c, verge(c), grass);
   vec4 grain = texture(texture1, wpos / 2.3);
   float detailStrength = generatedSurfaces == 0 ? 1.0 : 0.65;
   c *= 1.0 + detailStrength * ((0.24 * road + 0.34 * grass) * (grain.r - 0.5) - 0.14 * grass * grain.a);
@@ -6024,10 +6049,12 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
       float paint = flat_ * (1.0 - road) * (1.0 - sw) * (1.0 - grass);
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
     }
-    c = groundLight(c,nrm,nb,rough);
-    c *= 1.0 + lampLight(wp, nb);
-    { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
-    c += lampPool(wp, nb, rough);
+    if (filtered > 0.) {
+      c = mix(c,average.rgb,filtered);
+      rough = mix(rough,average.a,filtered);
+      nb = normalize(mix(nb,nrm,filtered));
+    }
+    c = streetLight(c,nrm,nb,rough);
     sheenMask=max(sheenMask,.86-.38*grass);
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);

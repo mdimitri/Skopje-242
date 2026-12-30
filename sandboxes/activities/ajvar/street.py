@@ -140,6 +140,14 @@ def build(part):
     return gl3d.object_detail(model,role,3)
 
 
+def prepare(cache, tick):
+    """Upload all phases before play. The first visible courtyard can be mid-batch."""
+    for part in ("stove","shed","roof","door","crate","pepper","roast","pan"):
+        if part not in cache:
+            cache[part] = build(part)
+            tick()
+
+
 def draw(cache,part,at,angle,scale=1.):
     if part not in cache:
         cache[part] = build(part)

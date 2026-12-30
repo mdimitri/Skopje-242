@@ -4,7 +4,16 @@
 #extension GL_ARB_shading_language_420pack : require
 layout(local_size_x=64) in;
 #ifdef CLUSTERS
+#ifdef EXTERIORS
+struct Range { vec4 lo; vec4 hi; uint prefix[16]; };
+layout(std430,binding=3) readonly buffer Owners { uint excluded[]; };
+uniform vec4 cityRange;
+#ifdef COMPACT
+layout(std430,binding=4) buffer Counters { uvec2 batch[]; };
+#endif
+#else
 struct Range { vec4 lo; vec4 hi; float diameter[128]; };
+#endif
 uniform float focal;
 // The depth pass runs after the main camera's opaque geometry, without a frame of lag.
 layout(std430,binding=2) readonly buffer DepthTiles { float tiles[]; };
@@ -54,6 +63,26 @@ void main(){
     float depth=max(.001,center.w-dot(abs(rows[3].xyz),extent));
     if(visible && hidden(center,extent,rows,depth)) visible=false;
     float offAxis=length(center.xy)/depth;
+#ifdef EXTERIORS
+    // Each original building is cut separately. All its materials use the
+    // same bounds. Integer fields preserve addresses beyond 16M corners.
+    vec2 gap=max(abs((lo.xz+hi.xz)*.5-cityRange.xy)-extent.xz,vec2(0.));
+    uint owner=floatBitsToUint(hi.w);
+#ifdef COMPACT
+    uint group=owner>>24u;
+    owner&=0xffffffu;
+#endif
+    visible=visible && excluded[owner]==0u && length(gap)<cityRange.w;
+    float metres=depth/(max(focal,1.)*sqrt(1.+offAxis*offAxis));
+    // The cooker stores half-octaves of area starting at 0.1 square metres.
+    int level=clamp(int(floor(log2(max(.01,3.5*metres*metres))*2.)),0,15);
+    uint n=visible ? bounds[i].prefix[15-level] : 0u;
+#ifdef COMPACT
+    if(n==0u) return;
+    i=batch[group].x+atomicAdd(batch[group].y,1u);
+#endif
+    draws[i]=uvec4(n,1u,floatBitsToUint(lo.w),0u);
+#else
     float limit=.8*depth/(max(focal,1.)*(1.+offAxis));
     uint first=0u, end=visible ? uint(hi.w)/3u : 0u;
     while(first<end){
@@ -62,6 +91,7 @@ void main(){
         else end=mid;
     }
     draws[i]=uvec4(3u*first,1u,uint(lo.w),0u);
+#endif
 #elif defined(FOREST)
     draws[i]=uvec4(visible ? 12u : 0u,uint(abs(hi.w)),0u,uint(lo.w));
 #else

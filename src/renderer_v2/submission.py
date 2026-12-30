@@ -11,8 +11,12 @@ from .native import I, U, P, Z, gl, buffer, delete
 SSBO, INDIRECT = 0x90D2, 0x8F3F
 
 
-def compile_kernel(forest=False, name="submit.comp", clusters=False):
+def compile_kernel(forest=False, name="submit.comp", clusters=False, exteriors=False, compact=False):
     code = shader(name)
+    if compact:
+        code = code.replace("layout(local_size", "#define COMPACT\nlayout(local_size")
+    if exteriors:
+        code = code.replace("layout(local_size", "#define EXTERIORS\nlayout(local_size")
     if clusters:
         code = code.replace("layout(local_size", "#define CLUSTERS\nlayout(local_size")
     if forest:
@@ -36,7 +40,7 @@ def compile_kernel(forest=False, name="submit.comp", clusters=False):
 
 
 class City:
-    def _init_kernel(self,forest=False,clusters=False,hierarchy=False):
+    def _init_kernel(self,forest=False,clusters=False,hierarchy=False,exteriors=False):
         count = I()
         gl("glGetIntegerv", None, U, P)(0x821D, c.byref(count))
         extension = gl("glGetStringi", c.c_char_p, U, U)
@@ -59,9 +63,10 @@ class City:
         self._indirect = getattr(driver,"indirect",None)
         if self._indirect:
             driver.bind_indirect(self)
+        self.compact = exteriors and gl3d.geometry.ACTIVE is not None and b"GL_ARB_indirect_parameters" in supported
         self.clusters = clusters
         self.hierarchy = hierarchy
-        self.program = compile_kernel(name="hierarchy.comp") if hierarchy else compile_kernel(forest,clusters=clusters)
+        self.program = compile_kernel(name="hierarchy.comp") if hierarchy else compile_kernel(forest,clusters=clusters,exteriors=exteriors,compact=self.compact)
         self.vp = rl.rl_get_location_uniform(self.program, "vp")
         self.count = rl.rl_get_location_uniform(self.program, "count")
         self._cnt_buf = rl.ffi.new("int *")

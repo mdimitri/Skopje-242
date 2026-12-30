@@ -48,8 +48,13 @@ ap.add_argument("--own", action="store_true", help="keep the graphics options of
 ap.add_argument("--hidden", action="store_true", help="hidden window, no focus taken")
 ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
 ap.add_argument("--routes", action="store_true", help="1080p chase stress routes with traffic, flight and walking")
+ap.add_argument("--jane-flight", action="store_true", help="run just the westbound Novo Lisice to Tri Biseri flight")
+ap.add_argument("--flight-qa", action="store_true", help="compare live and full-source building passes, invalidates timing")
 ap.add_argument("--lean", action="store_true", help="measure frame times without pass wrappers, GPU polling or draw counters")
 a = ap.parse_args()
+a.routes |= a.jane_flight
+if a.flight_qa and not (a.shots and a.jane_flight):
+    ap.error("--flight-qa requires --shots and --jane-flight")
 if a.lean and (a.gpu or a.prof):
     ap.error("--lean cannot be mixed with profiling")
 if a.routes:
@@ -237,7 +242,21 @@ def _hw_sampler():
 
 
 if a.session:
-    a.duration = (6 if a.routes else 8) * (a.seg + a.settle)
+    a.duration = 8 * (a.seg + a.settle)
+    if a.routes:
+        from scipy.interpolate import CubicSpline
+        from vehicles import MAX_HELI_SPEED
+        # Westbound carriageway from Novo Lisice via the Bato junction to Tri Biseri.
+        # Parameterise by metres so slow frames cannot shorten the flight.
+        path = [(4097,1927),(3912,1814),(3734,1704),(3583,1610),(3475,1529),
+                (3310,1408),(3171,1302),(3026,1192),(2862,1068),(2739,971),
+                (2676,930),(2636,912),(2593,899),(2565,893)]
+        distances = [0.]
+        for p,q in zip(path,path[1:]):
+            distances.append(distances[-1]+math.dist(p,q))
+        jane = CubicSpline(distances,path)
+        flight_seconds = distances[-1]/MAX_HELI_SPEED
+        a.duration = (0 if a.jane_flight else 6)*(a.seg+a.settle)+a.settle+flight_seconds
 _hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
 if not a.lean:
     _hw_thread.start()
@@ -338,7 +357,7 @@ SEGS = [(n, la, lo, h) for n, la, lo in STOPS for h in (13.0, 22.0)]
 
 
 if a.routes:
-    SEGS = [(label,0,0,13.) for label in ("Jane Sandanski", "Helicopter", "Square", "Star Aerodrom", "Market", "GTC")]
+    SEGS = [(label,0,0,13.) for label in ("Jane Sandanski", "Helicopter", "Square", "Star Aerodrom", "Market", "GTC", "Novo Lisice to Tri Biseri")]
 
 
 def _route_step(sim, i, t):
@@ -355,8 +374,11 @@ def _route_step(sim, i, t):
             c.x,c.y,c.h = sim.w.spawn
             c.vx,c.vy = 23*math.cos(c.h),23*math.sin(c.h)
             c.w = 0.
-        elif i == 1:
-            sim.car.player_car,sim.car.empty = False,True
+        elif i in (1,6):
+            if sim.mode == "car":
+                sim.car.player_car,sim.car.empty = False,True
+            else:
+                sim.walker,sim.mode = None,"car"
             c = sim.car = actors.Heli(-250.,945.,-.85,vehicles.HELI,0)
             sim.bodies.append(c)
             c.player_car,c.empty,c.name = True,False,actors.PLAYER_NAME
@@ -384,6 +406,21 @@ def _route_step(sim, i, t):
                 wk.x,wk.y,wk.az,wk.h = x,z,y,math.atan2(z1-z,x1-x)
     sim.clock.hour = 13.
     cur["seg"],cur["settle"] = i,t<a.settle
+    if i == 6:
+        s = min(distances[-1],max(0.,t-a.settle)*MAX_HELI_SPEED)
+        c = sim.car
+        c.x,c.y = map(float,jane(s))
+        dx,dz = jane(s,1)
+        c.h = math.atan2(dz,dx)
+        c.vx,c.vy = MAX_HELI_SPEED*math.cos(c.h),MAX_HELI_SPEED*math.sin(c.h)
+        c.vz,c.w = 0.,0.
+        c.az = sim.w.ground_y(c.x,c.y)+76.-27.*s/distances[-1]
+        cur["kmh"],cur["flight_m"] = c.speed*3.6,s
+        if a.shots and t>=a.settle:
+            for fraction,label in ((0.01,"novo_lisice"),(.32,"bato"),(.55,"jane"),(.78,"aerodrom"),(.92,"tri_biseri")):
+                if s>=fraction*distances[-1]:
+                    cur["route_shot"] = label
+        return dict(throttle=1.,steer=0.)
     if a.shots and t<a.settle and t>=a.settle*.6:
         label = SEGS[i][0].lower().replace(" ","_")
         cur["route_shot"] = label+("_late" if t>=a.settle*.9 else "")
@@ -422,8 +459,10 @@ def _session_step(self, inp):
     from geo import project
     t, i = time.perf_counter() - state["t_m0"], 0
     for i, (_n, _la, _lo, _h) in enumerate(SEGS):
-        d = a.seg + a.settle
-        if t < d:
+        if a.jane_flight and i<6:
+            continue
+        d = (flight_seconds if a.routes and i==6 else a.seg) + a.settle
+        if t < d or i == len(SEGS)-1:
             break
         t -= d
     if a.routes:
@@ -605,6 +644,31 @@ for module, cls, methods in (
         if not a.lean:
             _sub(module, cls, method)
 
+if a.lean and a.shots:
+    from render import Renderer
+    _original_draw = Renderer.draw
+
+    def remember_view(self,*args,**kw):
+        renderer_ref[0] = self
+        return _original_draw(self,*args,**kw)
+
+    Renderer.draw = remember_view
+
+if a.flight_qa:
+    import flight_qa
+    from renderer_v2.skyline_meshes import SkylineMeshes
+    _draw_sky = SkylineMeshes.draw_all
+
+    def compare_flight(scene,fr,depth=None):
+        label = cur.get("route_shot")
+        if not label or label in state["shots_done"] or renderer_ref[0]._mirror:
+            return _draw_sky(scene,fr,depth)
+        start = time.perf_counter()
+        flight_qa.compare(scene,fr,depth,_draw_sky,a.shots+"_"+label)
+        state["t_m0"] += time.perf_counter()-start
+
+    SkylineMeshes.draw_all = compare_flight
+
 import gc  # noqa: E402
 _gc_t = [0.0]
 
@@ -669,6 +733,15 @@ def _maybe_shot():
                 img = rl.load_image_from_screen()
                 outp = f"{a.shots}_{label}.png"
                 _screens.append((img,outp))
+                if "flight_m" in cur and renderer_ref[0]:
+                    view = renderer_ref[0]
+                    cam = view._cam
+                    xyz = lambda v:[v.x,v.y,v.z]
+                    with open(outp[:-4]+".json","w") as f:
+                        json.dump(dict(position=xyz(cam.position),target=xyz(cam.target),up=xyz(cam.up),
+                                       fovy=cam.fovy,clip=list(view._clip),metres=cur["flight_m"],
+                                       near=list(view.st.meshes),fine=view.farview.skyline.queue,
+                                       exterior=bool(view.farview.skyline.exteriors)),f)
             except Exception as exc:
                 print("[bench] capture failed",exc)
 
@@ -768,7 +841,8 @@ def end_drawing():
         state["t_m1"] = t1
         state["c1"] = time.process_time()
         state["tm1"] = time.thread_time()
-        if t1 - state["t_m0"] >= a.duration:
+        # The clock can cross the finish during a long frame. Sample the endpoint too.
+        if t1 - state["t_m0"] >= a.duration and (not a.routes or frames[-1].get("flight_m",0.) >= distances[-1]):
             state["wc1"] = sum(v for v in (_proc_cpu_seconds(p) for p in state.get("wpids", ())) if v is not None) if state.get("wpids") else None
             _hw_active.clear()
             if gpu is not None:
@@ -899,6 +973,7 @@ for i_ in sorted({f["seg"] for f in frames}) if a.session else ():
                      "p99_ms": round(sft[int(len(sft)*.99)],2),
                      "pct_120": round(100*sum(ms<=1000/120 for ms in sft)/len(sft),2),
                      "kmh": round(statistics.mean(f.get("kmh",0) for f in sf),1),
+                     "flight_m": round(max(f.get("flight_m",0) for f in sf),1),
                      "inside_frames": sum(f.get("inside",False) for f in sf),
                      "worst_ms": round(sft[-1], 1), "pct_under_16_7": round(100.0 * sum(1 for x in sft if x <= 16.67) / len(sft), 1),
                      "cpu_main_ms": round(statistics.mean(f["cpu_main"] for f in sf), 2),
@@ -939,6 +1014,7 @@ one_pct_low_ms = statistics.mean(q[-one_pct_count:])
 
 out = {
     "tag": a.tag,
+    "flight_qa": a.flight_qa,
     "lean": a.lean,
     "view": a.view,
     "mode": a.mode,

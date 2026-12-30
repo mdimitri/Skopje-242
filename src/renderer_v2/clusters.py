@@ -51,8 +51,8 @@ def clusters(arrays):
 
 
 class ClusterDraw(City):
-    def __init__(self):
-        self._init_kernel(clusters=True)
+    def __init__(self,exteriors=False):
+        self._init_kernel(clusters=True,exteriors=exteriors)
         try:
             self.reduce = compile_kernel(name="last_depth.comp")
         except RuntimeError:

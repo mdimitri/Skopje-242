@@ -1,5 +1,5 @@
-"""Far city ring: real-building facade captures on prisms and depth-correct sprites.
-Legacy worlds and unmatched buildings use footprint blocks. Trees use the shared foliage atlas. GPU captures are prepared before the main 3D pass, within a frame budget.
+"""Far city ring: resident building surfaces, streamed streets and an instanced forest.
+Compatibility views prepare facade captures before the main 3D pass.
 """
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -95,6 +95,13 @@ out vec4 finalColor;
         opacity *= smoothstep(450.,850.,rangeXZ);
         if(opacity<=0.) discard;
         ridge=1.;
+    }
+    // Sky is filled last at clear depth. Transparent fragments that
+    // write terrain depth would blend with the dark clear colour.
+    if(opacity<1.){
+        float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+        if(opacity<=noise) discard;
+        opacity=1.;
     }
     vec3 hill = vec3(0.);
     if(ridge>0.){
@@ -247,35 +254,47 @@ class FarView:
         self.shader = None
         self.idx = None
         self.sph = {}
-        self.captures = self.skyline = None
+        self.captures = self.skyline = self._exteriors = None
+        self.streets = self.terrain = self._land = None
         self._retain = set()
         self._ultra_tiles = set()
         self.roots = {}
         self.gpu = self.forest = self.instances = None
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
-            from buildinglod import Captures
             from renderer_v2.skyline_meshes import SkylineMeshes
-            self.captures = Captures(world, textures)
             self.skyline = SkylineMeshes(world, textures)
             for x,z in self.skyline.ultra:
                 self._ultra_tiles.add(("T",x//TILE,z//TILE))
 
+    def _compatibility(self):
+        if self.skyline and not self.skyline.exteriors and self.captures is None:
+            from buildinglod import Captures
+            self.captures = Captures(self.w,self.skyline.textures)
+
+    def advance(self):
+        if self.streets:
+            self.streets.advance()
+        self.skyline.advance()
+
     def prepare(self, pos, fr, far, near=(), fade_width=FADE):
         """GPU captures must finish before entering the scene's 3D pass."""
-        if self.captures is None:
+        if self.skyline is None:
             return
+        self._compatibility()
         now = time.perf_counter()
-        if now < self.skyline.next_selection and now < self.captures.next_capture:
-            self.skyline.advance()
+        if now < self.skyline.next_selection and (self.skyline.exteriors or now < self.captures.next_capture):
+            self.advance()
             return
         self._plan(pos[0], pos[1], NEAR_BAND, far, fade_width)
         vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
         self._vis_cache = (fr.p, fr.f, fr.th, fr.tv, fr.far, vis, self._items)
         if now >= self.skyline.next_selection:
             self.skyline.select((self._items[i] for i in vis), near, fr, far-fade_width)
+            if self.streets:
+                self.streets.select((self._items[i] for i in vis),near,fr)
             self.skyline.next_selection = now + .08
-        self.skyline.advance()
-        if time.perf_counter() < self.captures.next_capture:
+        self.advance()
+        if self.skyline.exteriors or time.perf_counter() < self.captures.next_capture:
             return
         # What is on screen first, then the rest of the ring (off screen), last the chunks still shown as full meshes: all before they are needed.
         seen = set(vis)
@@ -288,8 +307,13 @@ class FarView:
 
     def close(self):
         self._ex.shutdown(cancel_futures=True)
+        if self.streets:
+            self.streets.close()
+            import raylib as RL
+            RL.rlUnloadTexture(self.terrain.id)
         if self.captures is not None:
             self.captures.close()
+        if self.skyline is not None:
             self.skyline.close()
         for pair in self._partial.values():
             self._free(pair)
@@ -346,6 +370,12 @@ class FarView:
         from renderer_v2.forest import pack
 
         self._index()
+        if getattr(self,"skyline",None) and getattr(self.w,"road_surface_tiles",None) and self.w.roads3d:
+            from renderer_v2.streets import land
+            self._land = self._ex.submit(land,self.w)
+        if getattr(self,"skyline",None) and self.skyline.gpu and getattr(self.skyline,"projection",None):
+            from renderer_v2 import exteriors
+            self._exteriors = exteriors.build(self.w)
         cache_key = None
         if hasattr(self.w, "manifest_sig"):
             sig = self.w.manifest_sig()
@@ -453,6 +483,14 @@ class FarView:
 
     def install_roots(self, arrays, tick):
         self._init_shader()
+        if self._land:
+            from renderer_v2 import streets
+            while not self._land.done():
+                tick()
+                time.sleep(.005)
+            self.terrain = streets.texture(self._land.result())
+            self._land = None
+            self.streets = streets.Streets(self.w)
         import os
         if arrays and os.getenv("SK242_INDIRECT") != "0":
             from renderer_v2.submission import City
@@ -468,6 +506,11 @@ class FarView:
                 if gl3d.SHADOW_TEX is not None:
                     model.materials[0].maps[3].texture = gl3d.SHADOW_TEX
                 self.roots = dict.fromkeys(arrays)
+                if self._exteriors and self._exteriors[1] and gl3d.building_detail():
+                    from renderer_v2.exteriors import ExteriorDraw
+                    self.skyline.exteriors = ExteriorDraw(self._exteriors,self.skyline.textures,tick)
+                self._exteriors = None
+                self._compatibility()
                 if self.instances is not None:
                     from renderer_v2.forest import Forest
                     try:
@@ -479,7 +522,8 @@ class FarView:
                 print("[city] indirect ranges", len(arrays))
                 tick()
                 return
-        self.instances = None
+        self.instances = self._exteriors = None
+        self._compatibility()
         for i, (key, data) in enumerate(arrays.items()):
             self.roots[key] = self._upload(data)
             if i%128 == 0:
@@ -581,6 +625,10 @@ class FarView:
         gap = lambda X, Y, s_: np.hypot(np.maximum(np.maximum(X * s_ - x, 0), x - (X + 1) * s_), np.maximum(np.maximum(Y * s_ - y, 0), y - (Y + 1) * s_))
         tg = gap(TX, TY, T)
         items, sp = [], []
+        # Outer tree batches already have exact GPU bounds. Keep them out of
+        # CPU sorting and per-frame sphere tests when no capture needs them.
+        gpu_only = self.forest and self.skyline and self.skyline.exteriors
+        outer = []
         for tx, ty, g in zip(TX.tolist(), TY.tolist(), tg.tolist()):
             if g >= far:
                 continue
@@ -588,6 +636,9 @@ class FarView:
             # Split only Ultra tiles within reach of the unfaded geometry band.
             k = ("T", tx, ty)
             if g >= near and (g >= mesh_range or k not in self._ultra_tiles):
+                if gpu_only:
+                    outer.append(k)
+                    continue
                 v = self.sph.get(k)
                 if v is None:
                     cx, cz = tx * T + T / 2, ty * T + T / 2
@@ -604,7 +655,7 @@ class FarView:
                     if v is None:
                         cx, cz = k[0] * S + S / 2, k[1] * S + S / 2
                         v = self.sph[k] = (cx, self.w.ground_y(cx, cz) + 15, cz, S * 0.75 + 30)
-                        records = self.w.chunks.get(k, {}).get("lod", ()) if self.captures else ()
+                        records = self.w.chunks.get(k, {}).get("lod", ()) if self.skyline else ()
                         if records:
                             lo = np.min([r[0] for r in records], axis=0)
                             hi = np.max([r[1] for r in records], axis=0)
@@ -616,7 +667,7 @@ class FarView:
                     sp.append(v)
         d2 = [(v[0] - x) ** 2 + (v[2] - y) ** 2 for v in sp]
         o = sorted(range(len(items)), key=d2.__getitem__)                 # nearest first: they get built first
-        self._items = [items[i] for i in o]
+        self._items = [items[i] for i in o] + outer
         self._gpu_plan = None
         self._sp = np.asarray([sp[i] for i in o], np.float64).reshape(-1, 4)
 
@@ -676,10 +727,11 @@ class FarView:
         visible = [items[i] for i in vis if items[i] not in skip]
         if not self.forest:
             self._load(visible + items, budget_ms)
-        n = 0
+        n = self.streets.draw(visible) if self.streets else 0
         import raylib as RL
         ident = rl.matrix_identity()
-        caps = self.captures
+        exterior = self.skyline.exteriors if self.skyline else None
+        caps = None if exterior else self.captures
         cull_on = False
         fallback = []
         ranges = []
@@ -692,7 +744,7 @@ class FarView:
             if self._gpu_plan is None or self._gpu_plan[0] != skip:
                 resident = self._resident([k for k in items if k not in skip], skip)
                 self._gpu_plan = (set(skip), tuple(k for k in resident if k in self.forest.index),
-                                  tuple(k for k in resident if k in self.roots))
+                                  () if exterior else tuple(k for k in resident if k in self.roots))
                 self._replacement_plan = None
             _, keys, ranges = self._gpu_plan
             # Every visible child has one owner on the resident path. Only
@@ -724,7 +776,7 @@ class FarView:
             blocks, trees = self.models.get(k, (None, None))
             if k in replaced:
                 blocks = None
-            elif self.roots:
+            elif self.roots and not exterior:
                 blocks = self.roots.get(k)
                 if self.gpu and k in self.roots:
                     ranges.append(k)
@@ -734,7 +786,14 @@ class FarView:
                     n += 1
         if cull_on:
             RL.rlDisableBackfaceCulling()
-        if indirect and replaced:
+        if exterior:
+            # The resident pages cover all distances independently of merged
+            # tree tiles. Near and streamed detail win only after publication.
+            exterior.omit = skip | replaced
+            exterior.fade[0:4] = fade
+            n += len(exterior.groups)
+            ranges = ()
+        elif indirect and replaced:
             if self._replacement_plan is None or self._replacement_plan[0] != replaced:
                 self._replacement_plan = replaced, tuple(k for k in ranges if k not in replaced)
             ranges = self._replacement_plan[1]

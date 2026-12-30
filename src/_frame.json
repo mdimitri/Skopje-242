@@ -1,5 +1,5 @@
 {
- "binary": "05790aa771253be61a07d388a5b1b2cdc62c1806",
+ "binary": "57335d896026461d3639683d07239c6b0beba1ab",
  "pyx": "f6c31c95538ad2fe0baaa653337a8bcd3c838748",
  "functions": {
   "trafficproc": {
@@ -93,7 +93,7 @@
    "market_tick": "8fb05ca73ef7ea5281838ff66f387f705b52b8c2",
    "_ped_visual": "cf0de80c1d31af76773c477711777e167363e98f",
    "_collect_models": "3977b8845ffa25c3deba302e0ad62c1d92c63d06",
-   "draw": "f25915e2ddfcdf00c8a64b897f0f28089c7f2bd9",
+   "draw": "5919aa6acc2fd88f2a35fd0babc9e731c5ccac98",
    "_visible_meshes": "ca6498d088069cdee1398a92fb21b14a4d1f1baa",
    "_in": "1f47921884b4286d5c65cf28d60626fa99ec4c3c",
    "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
