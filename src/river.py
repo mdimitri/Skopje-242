@@ -101,6 +101,10 @@ class Course:
         d, i = self.tree.query((x, z))
         return int(i), float(d)
 
+    def _samples(self, x, z):
+        heights = self.w.th_v(x.ravel(), z.ravel()).reshape(x.shape)
+        return *self.flow(x, z), heights
+
     def grid_flow(self, x, z, step):
         # The bed follows the camera in 16 m steps on a fixed world grid.
         # Only the new strips need river course queries. Wake state lives on the GPU.
@@ -121,12 +125,12 @@ class Course:
                 missing = np.ones(shape,bool)
                 missing[dst] = False
                 flow = tuple(np.empty_like(v) for v in previous)
-                for out,prior,strip in zip(flow,previous,self.flow(x[missing],z[missing])):
+                for out,prior,strip in zip(flow,previous,self._samples(x[missing],z[missing])):
                     out[dst] = prior[src]
                     out[missing] = strip
                 self.flow_grids[key] = x0,z0,flow
                 return flow
-        flow = self.flow(x,z)
+        flow = self._samples(x,z)
         self.flow_grids[key] = x0,z0,flow
         return flow
 
@@ -143,6 +147,17 @@ class Course:
         return tuple(((self.p[i, k] * fast * g).sum(1)).reshape(x.shape) for k in (2, 3))
 
 
+def _bank_distance(wet):
+    """Distances outside the wet bounding box are zero. Keep the adjacent dry cells as seeds."""
+    rows = np.flatnonzero(wet.any(axis=1))
+    result = np.zeros(wet.shape, np.float32)
+    if len(rows):
+        cols = np.flatnonzero(wet.any(axis=0))
+        patch = (slice(max(0, rows[0]-1), rows[-1]+2), slice(max(0, cols[0]-1), cols[-1]+2))
+        result[patch] = distance_transform_edt(wet[patch])
+    return result
+
+
 def bed(course, corner, cell):
     """What the water of a square runs over, on a thread: r = 1 water, 0 solid; gb = the flow the river wants; a = height of the
     surface.  -> (texture as half floats, its zero height, depth), None where there is no water."""
@@ -154,15 +169,23 @@ def bed(course, corner, cell):
     raw = course.wet(cx, cz)
     if not raw.any():
         return None
-    x, z = np.meshgrid(*a)
-    at = np.array([(z - corner[1]) / coarse + pad - .5, (x - corner[0]) / coarse + pad - .5])
-    fluid = map_coordinates(gaussian_filter(raw.astype(np.float32), .8), at, order=1) > .5
-    bank = distance_transform_edt(fluid).astype(np.float32) * cell
-    vx, vz = course.grid_flow(cx, cz, coarse)
-    shore = map_coordinates(distance_transform_edt(raw).astype(np.float32) * coarse, at, order=1)
+    # The coarse square samples exactly the padded cell centres. Only the fine
+    # square needs interpolation. Broadcast the two axes for the pier tests.
+    x, z = a[0][None, :], a[1][:, None]
+    if cell == coarse:
+        def sample(grid):
+            return grid[pad:pad+N, pad:pad+N]
+    else:
+        at = np.array(np.broadcast_arrays((z - corner[1]) / coarse + pad - .5, (x - corner[0]) / coarse + pad - .5))
+        def sample(grid):
+            return map_coordinates(grid, at, order=1)
+    fluid = sample(gaussian_filter(raw.astype(np.float32), .8)) > .5
+    bank = _bank_distance(fluid) * cell
+    vx, vz, heights = course.grid_flow(cx, cz, coarse)
+    shore = sample(_bank_distance(raw) * coarse)
     slow = 1. - np.exp(-shore / 4.5)
-    vx, vz = (map_coordinates(v.astype(np.float32), at, order=1) * slow for v in (vx, vz))
-    level = map_coordinates(course.w.th_v(cx.ravel(), cz.ravel()).reshape(cx.shape), at, order=1)
+    vx, vz = (sample(v.astype(np.float32)) * slow for v in (vx, vz))
+    level = sample(heights)
     zero = float(np.median(level[fluid])) if fluid.any() else 0.
     if course.post_tree is not None:
         half = N * cell / 2
@@ -173,7 +196,7 @@ def bed(course, corner, cell):
             j0, j1 = (int(math.floor((v - corner[0]) / cell)) for v in (px - r, px + r))
             i0, i1, j0, j1 = max(i0, 0), min(i1 + 1, N), max(j0, 0), min(j1 + 1, N)
             if i0 < i1 and j0 < j1:
-                fluid[i0:i1, j0:j1] &= (x[i0:i1, j0:j1] - px) ** 2 + (z[i0:i1, j0:j1] - pz) ** 2 > r * r
+                fluid[i0:i1, j0:j1] &= (x[:, j0:j1] - px) ** 2 + (z[i0:i1, :] - pz) ** 2 > r * r
     out = np.empty((N, N, 4), np.float16)
     out[..., 0] = np.where(fluid, np.clip(.25 + bank / 20., .25, 1.), 0.)     # above .25: metres to the bank / 20
     out[..., 1], out[..., 2] = vx, vz

@@ -238,7 +238,11 @@ class LawnTests(unittest.TestCase):
         )
         mask = np.zeros((256, 256), bool)
         mask[48:68, 48:88] = True
-        self.assertTrue(mowing.sites(w, (0, 0), mask))
+        reference = mowing.sites(w, (0, 0), mask)
+        self.assertTrue(reference)
+        # Shared obstacle cells and clipped corners must not double-clear a strip.
+        w.points_near = lambda *a: [(28,25,1)]*300 + [(-1,-1,.3),(122,119,.75),(5,130,1.)]
+        self.assertEqual(mowing.sites(w, (0, 0), mask), reference)
         for x, z, width, height, foot in mowing.sites(w, (0, 0), mask):
             self.assertTrue(foot)
             self.assertTrue(20 <= x < x + width <= 40 and 20 <= z < z + height <= 30)

@@ -55,12 +55,23 @@ def models():
 
 def scrolling():
     course = river.Course(World())
+    course.w.th_v = lambda x,z: (np.sin(x/17) + np.cos(z/65)).astype(np.float32)
     for n in (136,520):
         z,x = np.mgrid[:n,:n].astype(float) + .5 - n/2
         for dx,dz in ((0,0),(16,0),(16,-32),(-16,16),(0,0),(700,0),(.5,0)):
             cached = course.grid_flow(x+dx,z+dz,1.)
-            np.testing.assert_array_equal(cached,course.flow(x+dx,z+dz))
+            np.testing.assert_array_equal(cached[:2],course.flow(x+dx,z+dz))
+            np.testing.assert_array_equal(cached[2],course.w.th_v(x+dx,z+dz))
     assert len(course.flow_grids) == 2
+    from scipy.ndimage import distance_transform_edt
+    for wet in (np.zeros((16,16), bool), np.ones((16,16), bool), np.eye(16, dtype=bool),
+                np.pad(np.ones((9,4), bool), ((0,3),(7,0)))):
+        np.testing.assert_array_equal(river._bank_distance(wet), distance_transform_edt(wet).astype(np.float32))
+    for cell in river.CELLS:
+        here, _ = river.bed(course, (-256*cell, -256*cell), cell)
+        assert here[256,256,0] > 0
+        # The first pier is a solid obstacle on both grids.
+        assert here[256+int(4/cell),256+int(30/cell),0] == 0
 
 
 def drifting():

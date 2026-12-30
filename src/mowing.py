@@ -42,12 +42,32 @@ def sites(w, key, mask):
         bounds = w.buildings[bi]["bb"]
         ok[box(*bounds, 1)] = False
         near[box(*bounds, 6)] = True
-    for a, b, r, *_ in w.points_near(x0 + size / 2, z0 + size / 2, size / 2 + 2):
-        ok[box(a, b, a, b, r + 0.45)] = False
+    if not ok.any():
+        return []
+    points = w.points_near(x0 + size / 2, z0 + size / 2, size / 2 + 2)
+    if points:
+        # Accumulate rectangle corners once, including repeated and clipped obstacles.
+        boxes = np.asarray([p[:3] for p in points], dtype=float)
+        centres = boxes[:, :2] - (x0, z0)
+        pad = boxes[:, 2:] + .45
+        left, top = np.floor(centres - pad).clip(0, size).astype(int).T
+        right, bottom = np.ceil(centres + pad).clip(0, size).astype(int).T
+        delta = np.zeros((size+1, size+1), np.int32)
+        np.add.at(delta, (top, left), 1)
+        np.add.at(delta, (bottom, right), 1)
+        np.add.at(delta, (top, right), -1)
+        np.add.at(delta, (bottom, left), -1)
+        delta.cumsum(0, out=delta)
+        delta.cumsum(1, out=delta)
+        ok &= delta[:-1, :-1] == 0
     if w.hilly:
         xx, zz = np.meshgrid(x[::2], z[::2])
         heights = w.th_v(xx.ravel(), zz.ravel()).reshape(ok.shape)
         ok &= np.hypot(*np.gradient(heights)) < 0.16
+    if not ok.any():
+        return []
+    sums = np.zeros((size + 1, size + 1), np.int32)
+    dirty = True
     out = []
     # Largest first. Two cut samples per shader byte pair allow up to 360 m².
     for length, width in ((24, 14), (21, 12), (18, 10), (15, 9), (12, 8),
@@ -55,7 +75,11 @@ def sites(w, key, mask):
         for dx, dz in ((length, width), (width, length)):
             # One metre clearance on all sides for turns and the trimmer.
             a, b = dx + 2, dz + 2
-            sums = np.pad(ok, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+            if dirty:
+                # The integral image stays valid until a strip is actually reserved.
+                ok.cumsum(0, dtype=np.int32, out=sums[1:, 1:])
+                sums[1:, 1:].cumsum(1, out=sums[1:, 1:])
+                dirty = False
             rows, cols = np.where(sums[b:, a:] + sums[:-b, :-a] - sums[:-b, a:] - sums[b:, :-a] == a * b)
             for k in range(0, len(rows), max(1, len(rows) // 80)):
                 i, j = int(cols[k]), int(rows[k])
@@ -66,6 +90,7 @@ def sites(w, key, mask):
                     continue
                 out.append((x0 + i + 1, z0 + j + 1, dx, dz, bool(foot)))
                 ok[max(0, j - 14) : j + b + 14, max(0, i - 14) : i + a + 14] = False
+                dirty = True
                 if len(out) >= 12:
                     return out
     return out

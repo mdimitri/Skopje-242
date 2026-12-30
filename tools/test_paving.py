@@ -118,6 +118,16 @@ class Paving(unittest.TestCase):
         for a,b in zip(actual,(p,u,c)):
             np.testing.assert_array_equal(a,b)
         np.testing.assert_array_equal(plants[0],filtered[0])
+        # A second material can share every position while remaining outside
+        # the paving rule. This also covers a wholly excluded input stream.
+        excluded = -np.ones_like(uv)
+        untouched, _ = paving.clear(w, (0,0), (pos,excluded,col))
+        for a,b in zip(untouched,(pos,excluded,col)):
+            np.testing.assert_array_equal(a,b)
+        mixed = (np.vstack([pos,pos]),np.vstack([excluded,uv]),np.vstack([col,col]))
+        actual, _ = paving.clear(w, (0,0), mixed)
+        for a,b,raw in zip(actual,(p,u,c),untouched):
+            np.testing.assert_array_equal(a,np.vstack([raw,b]))
 
 
 if __name__ == "__main__":

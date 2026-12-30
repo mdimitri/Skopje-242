@@ -278,14 +278,29 @@ def clear(w, key, arrays, tufts=None):
         pos, uv, col = pos[:len(stay)][stay], uv[:len(stay)][stay], col[:len(stay)][stay]
     n = len(pos) // 3
     t = pos[:3 * n].reshape(-1, 3, 3)
-    lift = t[:, :, 1] - w.th_v(t[:, :, 0].ravel(), t[:, :, 2].ravel()).reshape(-1, 3)
-    proud = np.flatnonzero((lift > -.15).all(1) & (lift < PATH + .02).all(1) & (uv[:3 * n:3, 0] >= 0))
-    level = np.ptp(lift[proud], axis=1) < .1
+    # Shared edges and stacked layers repeat the same XZ samples. Keep exact
+    # position bits so even a narrow joint either side of the rim stays intact.
+    candidates = np.flatnonzero(uv[:3*n:3, 0] >= 0)
+    xz = np.ascontiguousarray(t[candidates, :, ::2].reshape(-1, 2))
+    pair = np.uint64 if xz.dtype == np.float32 else np.dtype((np.void, 2*xz.itemsize))
+    _, first, indices = np.unique(xz.view(pair).ravel(), return_index=True, return_inverse=True)
+    X, Z = xz[first].T
+    indices = indices.reshape(-1, 3)
+    lift = t[candidates, :, 1] - w.th_v(X, Z)[indices]
+    path = (lift > -.15).all(1) & (lift < PATH + .02).all(1)
+    proud = candidates[path]
+    level = np.ptp(lift[path], axis=1) < .1
     shade = col[3 * proud, :3] / 255
     hue = [abs(shade - s * ((shade @ s) / (s @ s))[:, None]).max(1) < .009 for s in STONE]
     edge = ~level & (hue[0] | hue[1])
-    corners = sh.contains_xy(area, t[proud][:, :, 0].ravel(), t[proud][:, :, 2].ravel()).reshape(-1, 3)
-    centre = sh.contains_xy(area, *t[proud].mean(1)[:, ::2].T)
+    tree = getattr(w,"paving_parts",None)
+    if tree is not None and len(first):
+        ids = tree.query(sh.box(X.min(), Z.min(), X.max(), Z.max()))
+        area = sh.multipolygons(tree.geometries[np.sort(ids)])
+        sh.prepare(area)
+    corners = sh.contains_xy(area, X, Z)[indices[path]]
+    centre = np.zeros(len(proud), bool)
+    centre[edge] = sh.contains_xy(area, *t[proud[edge]].mean(1)[:, ::2].T)
     keep, new = np.ones(len(pos), bool), []
     remove = proud[(level & corners.any(1)) | (edge & (centre | corners.any(1)))]
     keep[:3*n].reshape(-1,3)[remove] = False
@@ -296,22 +311,35 @@ def clear(w, key, arrays, tufts=None):
         base = np.concatenate((flat,np.ones((len(rim),3,1))),axis=2)
         det = np.linalg.det(base)
         valid = np.flatnonzero(abs(det)>=1e-6)
-        tree = getattr(w,"paving_parts",None)
-        if tree is not None:
-            xy = flat.reshape(-1,2)
-            ids = tree.query(sh.box(*xy.min(0),*xy.max(0)))
-            area = sh.multipolygons(tree.geometries[np.sort(ids)])
         polys, sources = sh.get_parts(sh.difference(sh.polygons(flat[valid]),area),return_index=True)
-        for p,j in zip(sh.orient_polygons(polys),valid[sources]):
-            if p.geom_type != "Polygon" or p.area < 1e-4:
-                continue
-            i = rim[j]
-            q = np.asarray(p.exterior.coords)[:-1]
-            k = mapbox_earcut.triangulate_float64(q, np.array([len(q)], np.uint32)).reshape(-1, 3)
-            if det[j] * np.linalg.det(np.column_stack((q[k[0]], np.ones(3)))) < 0:
-                k = k[:, ::-1]
-            f = np.column_stack((q[k.ravel()], np.ones(k.size))) @ np.linalg.inv(base[j])
-            new.append((f @ t[i], f @ uv[3 * i:3 * i + 3], np.repeat(col[3 * i:3 * i + 1], k.size, 0)))
+        # Earcut handles one exterior at a time. Batch the winding checks,
+        # barycentric interpolation and attribute copies for all resulting faces.
+        use = (sh.get_type_id(polys) == sh.GeometryType.POLYGON) & (sh.area(polys) >= 1e-4)
+        ids = valid[sources[use]]
+        if len(ids):
+            rings = sh.get_exterior_ring(sh.orient_polygons(polys[use]))
+            points = sh.get_coordinates(rings)
+            counts = sh.get_num_coordinates(rings)
+            triangles = []
+            start = 0
+            for count in counts:
+                q = points[start:start+count-1]
+                k = mapbox_earcut.triangulate_float64(q, np.array([len(q)], np.uint32))
+                triangles.append(q[k].reshape(-1, 3, 2))
+                start += count
+            xyz = np.concatenate(triangles)
+            lengths = np.array([len(faces) for faces in triangles])
+            faces = np.arange(len(ids)).repeat(lengths)
+            first = lengths.cumsum() - lengths
+            homogeneous = np.concatenate((xyz, np.ones((*xyz.shape[:2], 1))), axis=2)
+            reverse = det[ids] * np.linalg.det(homogeneous[first]) < 0
+            flip = reverse[faces]
+            homogeneous[flip] = homogeneous[flip, ::-1]
+            weights = homogeneous @ np.linalg.inv(base[ids])[faces]
+            source = rim[ids[faces]]
+            new.append(((weights @ t[source]).reshape(-1, 3),
+                        (weights @ uv[:3*n].reshape(n, 3, -1)[source]).reshape(-1, uv.shape[1]),
+                        col[3*source].repeat(3, axis=0)))
     out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate((pos, uv, col)))
     if tufts is not None:
         exclusion = getattr(w,"tuft_exclusion",None)
