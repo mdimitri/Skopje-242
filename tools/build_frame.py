@@ -120,6 +120,8 @@ def compile_methods(module, cls, methods, globals_, helpers=None):
     return result
 
 
+code += compile_methods("hud", (), {}, "RL _mm_quad", {
+    "_mm_traffic": "cx cy wr ox oy scale x y w h mx my rr bx by qx qy"})
 code += compile_methods("trafficproc", "TrafficProc", {"step": "dt fx fy frame_dt", "peds_post": "fx fy d2"},
                         "DISPATCH_MIN_S MAX_CATCHUP PEDS_ON REPLY_TIMEOUT _SETTERS _assign1 _set _state "
                         "actors np pickle shards time _glide _reckon _settle PED_BACK2 PED_OUT2")

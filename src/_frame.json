@@ -1,6 +1,6 @@
 {
- "binary": "f71e47e7862523aefe3299e467de996db14dfa58",
- "pyx": "df41036df4ae3246b17d968136527a3a99ea473d",
+ "binary": "ead79fd3a2c66c52b6473afd14664162b63324c2",
+ "pyx": "74b480328701f002d5bae2ec86b7c18e7a4e3f0d",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
@@ -9,6 +9,9 @@
    "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db",
    "peds_post": "ef85a36bb1e6dbc3f8dd8663765d927854e0041b",
    "step": "89011c29caf68ed2a1f6bebab9c50ceeea28d5fa"
+  },
+  "hud": {
+   "_mm_traffic": "65e040fb4c1b2c4e533bbbe3d82893cc5c29e4f5"
   },
   "actors": {
    "_build_crowd_grid": "dd3613c6a6a9d7cccd99d9a6a1e289cdfc4b4dfe",

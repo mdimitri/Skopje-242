@@ -319,6 +319,7 @@ cdef class Draw:
     cdef void (*color)(unsigned char,unsigned char,unsigned char,unsigned char) noexcept
     cdef void (*uv)(float,float) noexcept
     cdef void (*vertex)(float,float,float) noexcept
+    cdef void (*point)(float,float) noexcept
     cdef void (*arrays)(int,int) noexcept
     cdef void (*indexed)(int,int,void*) noexcept
     cdef void (*matrices)(int,Matrix*,int) noexcept
@@ -347,6 +348,7 @@ cdef class Draw:
         self.instances = <void (*)(int,int,int) noexcept><uintptr_t>entry("rlDrawVertexArrayInstanced")
         self.color = <void (*)(unsigned char,unsigned char,unsigned char,unsigned char) noexcept><uintptr_t>entry("rlColor4ub")
         self.uv = <void (*)(float,float) noexcept><uintptr_t>entry("rlTexCoord2f")
+        self.point = <void (*)(float,float) noexcept><uintptr_t>entry("rlVertex2f")
         self.vertex = <void (*)(float,float,float) noexcept><uintptr_t>entry("rlVertex3f")
 
         self.rl = rl
@@ -471,6 +473,25 @@ cdef class Draw:
             mat = <Material*>self.ptr(model.materials[0])
             self.draw_mesh(m[0], mat[0], pose)
             self.calls += 1
+
+    def mm_disc(self, tuple ring, double x, double y, double radius, double u, double v, double du, double dv):
+        cdef int i
+        cdef double dx, dy
+        for i in range(len(ring)-1):
+            self.uv(u, v)
+            self.point(x, y)
+            dx, dy = ring[i+1]
+            self.uv(u + dx*du, v + dy*dv)
+            self.point(x + dx*radius, y + dy*radius)
+            dx, dy = ring[i]
+            self.uv(u + dx*du, v + dy*dv)
+            self.point(x + dx*radius, y + dy*radius)
+
+    def mm_quad(self, double x, double y, double r):
+        self.point(x-r, y-r)
+        self.point(x-r, y+r+1)
+        self.point(x+r+1, y+r+1)
+        self.point(x+r+1, y-r)
 
     def billboard_ads(self, list quad_pairs, float u0, float v0, float u1, float v1,
                       float u2, float v2, float u3, float v3):

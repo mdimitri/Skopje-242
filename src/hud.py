@@ -7,9 +7,63 @@ import time
 
 import pyray as rl
 import raylib as RL
+import sys
+from frame_native import bind_graphics, install
 import font   # noqa: E402
 
 _MM_RING = tuple((math.cos(i * math.tau / 24), math.sin(i * math.tau / 24)) for i in range(25))
+
+def _mm_disc(ring, x, y, radius, u, v, du, dv):
+    tc, v2 = RL.rlTexCoord2f, RL.rlVertex2f
+    for i in range(len(ring)-1):
+        # Screen Y points down. Emit front-facing triangles even after rain restores culling.
+        tc(u, v); v2(x, y)
+        for dx, dy in (ring[i+1], ring[i]):
+            tc(u + dx*du, v + dy*dv)
+            v2(x + dx*radius, y + dy*radius)
+
+
+def _mm_quad(x, y, size):
+    v2 = RL.rlVertex2f
+    v2(x-size, y-size); v2(x-size, y+size+1)
+    v2(x+size+1, y+size+1); v2(x+size+1, y-size)
+
+
+def _mm_traffic(sim, car, cx, cy, wr, ox, oy, scale, x, y, w, h, circle):
+    mx, my = x + w*.5, y + h*.5
+    rr = (min(w, h)*.5 - 2.)**2
+    for layer, bodies in enumerate((sim.bodies, sim.transit.buses, sim.traffic.cars)):
+        if layer == 0:
+            RL.rlColor4ub(170, 175, 185, 230)
+        elif layer == 1:
+            RL.rlColor4ub(250, 190, 40, 255)
+        else:
+            RL.rlColor4ub(250, 250, 250, 230)
+        for item in bodies:
+            if layer == 0 and (item is car or not item.alive):
+                continue
+            body = item.body if layer == 1 else item
+            if body is None:
+                continue
+            bx, by = body.x, body.y
+            if layer != 1 and (abs(bx-cx) >= wr or abs(by-cy) >= wr or (bx-cx)**2 + (by-cy)**2 >= wr*wr):
+                continue
+            qx, qy = ox + bx*scale, oy + by*scale
+            if circle:
+                if (qx-mx)**2 + (qy-my)**2 >= rr:
+                    continue
+            elif not (x+3 < qx < x+w-3 and y+3 < qy < y+h-3):
+                continue
+            _mm_quad(qx, qy, 2 if layer == 1 else 1)
+
+
+_mm_driver = bind_graphics(RL)
+if _mm_driver and hasattr(_mm_driver, "mm_disc"):
+    _mm_quad = _mm_driver.mm_quad
+    _mm_disc = _mm_driver.mm_disc
+    install(sys.modules[__name__])
+
+
 _BIG_SHADOW = rl.Color(0, 0, 0, 200)
 _LABEL_GRID_CACHE = {"key": None, "grid": None, "lands": None}
 
@@ -767,24 +821,13 @@ class Hud:
                 RL.rlSetTexture(self.ov.id)
                 RL.rlBegin(RL.RL_TRIANGLES)
                 RL.rlColor4ub(255, 255, 255, 255)
-                tc, v2 = RL.rlTexCoord2f, RL.rlVertex2f
-                u_c, v_c = cx / N, cy / NH
-                u_h, v_h = half / N, half / NH
-                ring = _MM_RING
-                for i in range(24):
-                    ux0, uy0 = ring[i]
-                    ux1, uy1 = ring[i + 1]
-                    tc(u_c, v_c); v2(mcx, mcy)
-                    # Screen Y points down. Emit front-facing triangles even after rain restores culling.
-                    tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
-                    tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
+                _mm_disc(_MM_RING, mcx, mcy, mr, cx / N, cy / NH, half / N, half / NH)
                 RL.rlEnd()
                 RL.rlSetTexture(0)
                 hk.minimap_frame(mcx, mcy, mr)
                 if mm_hover:
                     rl.draw_ring(rl.Vector2(mcx, mcy), max(0.0, mr - 1.5), mr + 1.5, 0, 360, 36, rl.Color(255, 255, 255, 95))
             else:
-                v2 = RL.rlVertex2f
                 if gps is None:
                     rl.draw_rectangle(int(mx - 2), int(my - 2), int(ms + 4), int(ms + 4), rl.Color(12, 14, 20, 230))
                 rl.draw_texture_pro(self.ov,
@@ -820,7 +863,7 @@ class Hud:
                 return off_x + x * ks, off_y + y * ks
 
             wr = span * 0.5 + 2.0
-            wcx, wcy, wr2 = cx / k - HX, cy / k - HY, wr * wr   # the minimap's world circle: cheap pre-cull
+            wcx, wcy = cx / k - HX, cy / k - HY   # the minimap's world circle: cheap pre-cull
 
             if gps is not None:
                 rl.begin_scissor_mode(mx, my, ms, mh)
@@ -832,26 +875,7 @@ class Hud:
                 # Batch parked bodies, buses and traffic cars.
                 RL.rlSetTexture(0)
                 RL.rlBegin(RL.RL_QUADS)
-                c4 = RL.rlColor4ub
-                c4(170, 175, 185, 230)
-                for bd in sim.bodies:                                            # parked and standing vehicles
-                    if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
-                        qx, qy = off_x + bd.x * ks, off_y + bd.y * ks
-                        if inside(qx, qy):
-                            v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
-                c4(250, 190, 40, 255)
-                for bus in sim.transit.buses:
-                    bb_ = bus.body
-                    if bb_ is not None:
-                        qx, qy = off_x + bb_.x * ks, off_y + bb_.y * ks
-                        if inside(qx, qy):
-                            v2(qx - 2, qy - 2); v2(qx - 2, qy + 3); v2(qx + 3, qy + 3); v2(qx + 3, qy - 2)
-                c4(250, 250, 250, 230)
-                for cc in sim.traffic.cars:
-                    if abs(cc.x - wcx) < wr and abs(cc.y - wcy) < wr and (cc.x - wcx) ** 2 + (cc.y - wcy) ** 2 < wr2:
-                        qx, qy = off_x + cc.x * ks, off_y + cc.y * ks
-                        if inside(qx, qy):
-                            v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
+                _mm_traffic(sim, c, wcx, wcy, wr, off_x, off_y, ks, mx, my, ms, mh, is_circ)
                 RL.rlEnd()
             self.layers.minimap(self, sim, to_mm, (mx, my, ms, mh), m_shape, (wcx, wcy), ks)
             for j in sim.services.jobs if "services" not in self.layers.hidden else ():
