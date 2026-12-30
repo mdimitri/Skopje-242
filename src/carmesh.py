@@ -437,9 +437,24 @@ def _lamp(name, material, end):
 
 
 @carsketch.fact
-def axle_spots(name):
+def axle_spots(name, header_only=False):
     """Front axle first: [(x, radius, track half-width)]."""
-    return [axle[:3] for axle in axles(name)]
+    # Model workers already have the wheel mesh. Physics needs only the node transforms.
+    if not header_only or index()[name].get("built"):
+        return [axle[:3] for axle in axles(name)]
+    info = index()[name]
+    if info.get("sketch"):
+        hubs = carsketch.wheel_hubs(name, mesh_file(name))
+    else:
+        with open(mesh_file(name), "rb") as f:
+            doc = carsketch.glb_header(f)
+        scale = np.array(info.get("scale", (1, 1, 1)), np.float32)
+        hubs = (np.array(node["translation"], np.float32) * scale for node in doc["nodes"] if node["name"] != "body")
+    found = {}
+    for x, y, z in hubs:
+        a = found.setdefault(round(float(x), 3), [float(y), 0.0])
+        a[1] = max(a[1], abs(float(z)))
+    return [(x, radius, track) for x, (radius, track) in sorted(found.items(), reverse=True)]
 
 
 @carsketch.fact

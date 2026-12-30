@@ -132,12 +132,12 @@ def fact(measure):
     _MEASURES.append(measure)
 
     @wraps(measure)
-    def known(name):
+    def known(name, **options):
         if (key, name) not in FACTS:
             import modelpool
             if modelpool._EX is not None and key in _FACT_FALLBACKS:
                 return _FACT_FALLBACKS[key]
-            FACTS[key, name] = measure(name)
+            FACTS[key, name] = measure(name, **options)
         return FACTS[key, name]
     return known
 
@@ -187,21 +187,33 @@ def path(name, level="max"):
     return None
 
 
+def glb_header(f):
+    """Read the scene description without decompressing the geometry chunk."""
+    prefix = f.read(20)
+    return json.loads(f.read(struct.unpack_from("<I", prefix, 12)[0]))
+
+
 @lru_cache(maxsize=64)
-def _read(file):
+def _read(file, header_only=False):
     """(gltf, binary chunk, [(node, x/y/z of its origin, name of the wheel or front-left door it belongs to, or "")])"""
+    def chunks(f):
+        if header_only:
+            return glb_header(f), None
+        data = f.read()
+        size = struct.unpack_from("<I", data, 12)[0]
+        return json.loads(data[20:20 + size]), data[28 + size:]
+
     place, name = file
     if place.endswith(".zip"):
         with _ZIP_LOCK:
             z = _ZIPS.get(place)
             if z is None:
                 z = _ZIPS[place] = zipfile.ZipFile(place)
-            data = z.read(name)
+            with z.open(name) as f:
+                gltf, blob = chunks(f)
     else:
         with open(os.path.join(place, name), "rb") as f:
-            data = f.read()
-    size = struct.unpack_from("<I", data, 12)[0]
-    gltf = json.loads(data[20:20 + size])
+            gltf, blob = chunks(f)
     nodes = gltf["nodes"]
     parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", ())}
     out = []
@@ -213,15 +225,15 @@ def _read(file):
                 group = nodes[j]["name"]
             j = parent.get(j)
         out.append((node, at, group))
-    return gltf, data[28 + size:], out
+    return gltf, blob, out
 
 
 @lru_cache(maxsize=None)
-def _fit(name):
+def _fit(name, header_only=False):
     """(scale, offset) from the file's metres, axes already turned, to the vehicle's: the same for every level."""
     import vehicles as V
     kind = V.IDS.index(name)
-    gltf, _blob, nodes = _read(path(name, "medium"))
+    gltf, _blob, nodes = _read(path(name, "medium"), header_only)
     lo, hi = np.inf, -np.inf
     for node, at, group in nodes:
         if "mesh" in node and not group.startswith("wheel"):
@@ -240,18 +252,7 @@ def _turn(v):
 IFA = "096_tanker__ifa-w50-tanker-truck-1973"
 
 
-@lru_cache(maxsize=64)
-def load(name, file, trailer=False):
-    """(body, wheels, normals, door): the first three as carmesh.load gives them; door = whether each body entry is part of the
-    driver's door."""
-    gltf, blob, nodes = _read(file)
-    scale, offset = _fit(name)
-
-    def read(i, kind=np.float32, width=3):
-        a, v = gltf["accessors"][i], gltf["bufferViews"][gltf["accessors"][i]["bufferView"]]
-        return np.frombuffer(blob, kind, a["count"] * width, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, width)
-
-    groups, wheels = {}, []
+def _mesh_nodes(name, gltf, nodes, scale, offset, trailer):
     for node, at, group in nodes:
         if "mesh" not in node:
             continue
@@ -265,6 +266,32 @@ def load(name, file, trailer=False):
             ymin = (min(a["min"][1] for a in bounds) + at[1])*scale[1]
             if (xmin < -0.15 or (xmax < 2 and ymin > 1.12)) != trailer:
                 continue
+        yield node, at, group
+
+
+def wheel_hubs(name, file):
+    """The same fitted wheel centres as load(), without reading vertex or index buffers."""
+    gltf, _, nodes = _read(file, True)
+    scale, offset = _fit(name, True)
+    for node, at, group in _mesh_nodes(name, gltf, nodes, scale, offset, False):
+        if group.startswith("wheel") and any(gltf["materials"][p["material"]]["name"] != "lens"
+                                             for p in gltf["meshes"][node["mesh"]]["primitives"]):
+            yield _turn(at[None])[0].astype(np.float32) * scale + offset
+
+
+@lru_cache(maxsize=64)
+def load(name, file, trailer=False):
+    """(body, wheels, normals, door): the first three as carmesh.load gives them; door = whether each body entry is part of the
+    driver's door."""
+    gltf, blob, nodes = _read(file, False)
+    scale, offset = _fit(name)
+
+    def read(i, kind=np.float32, width=3):
+        a, v = gltf["accessors"][i], gltf["bufferViews"][gltf["accessors"][i]["bufferView"]]
+        return np.frombuffer(blob, kind, a["count"] * width, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, width)
+
+    groups, wheels = {}, []
+    for node, at, group in _mesh_nodes(name, gltf, nodes, scale, offset, trailer):
         rim = []
         for p in gltf["meshes"][node["mesh"]]["primitives"]:
             m = gltf["materials"][p["material"]]
@@ -301,7 +328,7 @@ def plates(name):
     """{front/rear x sign: (x, y, z, width, height)} of the number plates, as carmesh.plate_mounts."""
     scale, offset = _fit(name)
     out = {}
-    for node, at, _group in _read(path(name, "medium"))[2]:
+    for node, at, _group in _read(path(name, "medium"), False)[2]:
         e = node.get("extras", {})
         if e.get("kind") == "plate":
             x, y, z = _turn(at[None])[0] * scale + offset
@@ -330,4 +357,4 @@ def door(name):
 @lru_cache(maxsize=None)
 def beacon(name):
     """Whether the model carries its own roof lights."""
-    return path(name) is not None and any(m["name"] == "beacon" for m in _read(path(name, "medium"))[0]["materials"])
+    return path(name) is not None and any(m["name"] == "beacon" for m in _read(path(name, "medium"), False)[0]["materials"])

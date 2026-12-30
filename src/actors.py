@@ -566,7 +566,7 @@ def axles(kind):
         try:
             import carmesh
             name = vehicles.IDS[kind]
-            mounts = carmesh.axle_spots(name) if carmesh.has(name) else ()
+            mounts = carmesh.axle_spots(name, header_only=True) if carmesh.has(name) else ()
             if len(mounts) >= 2:
                 shift = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
                 xs = [q[0] + shift for q in mounts]
