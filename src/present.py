@@ -215,6 +215,23 @@ void main() {
 }
 """
 
+_COC = """
+float coc(float z) {
+    float dz = z - dof.y;
+    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
+    // A wide lens focused several metres away resolves distant features.
+    // Keep the focus band and artistic curve, limiting only background blur.
+    float limit = dof.x;
+    if (z > dof.y && dof_t.w >= 0.0) {
+        limit = dof_t.w * (1.0 - dof.y / z);
+        if (limit <= 0.5) return limit;
+    }
+    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
+    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
+    return min(limit, dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0));
+}
+"""
+
 DOF_FS = """#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -222,7 +239,7 @@ uniform sampler2D texture0;     // the world colour
 uniform sampler2D texture1;     // its depth (a depth texture attached to the same frame buffer)
 uniform vec2 px;
 uniform vec4 dof;               // x = blur radius at full defocus (buffer pixels), y = focus distance (m), z = near, w = far
-uniform vec3 dof_t;             // x = tf = enc(focus), y = 1/(1-tf), z = 1/tf (precomputed on CPU)
+uniform vec4 dof_t;             // x = tf = enc(focus), y = 1/(1-tf), z = 1/tf, w = far blur radius in pixels
 uniform float aa;               // 1: sharp pixels still go through FXAA
 uniform float keep;             // metres around the focus that never blur (the hero's own size)
 uniform float gam;              // depth gamma: depth / far distance ^ gam drives the blur
@@ -230,13 +247,7 @@ out vec4 finalColor;
 """ + FILMIC_FN + """
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
-float coc(float z) {
-    float dz = z - dof.y;
-    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
-    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
-    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
-    return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
-}
+""" + _COC + """
 void main() {
     vec2 uv = fragTexCoord;
     float c0 = coc(lin(uv));
@@ -284,18 +295,12 @@ uniform sampler2D texture0;
 uniform sampler2D texture1;
 uniform vec2 px;
 uniform vec4 dof;
-uniform vec3 dof_t;
+uniform vec4 dof_t;
 uniform float keep;
 uniform float gam;
 out vec4 finalColor;
 float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
-float coc(float z) {
-    float dz = z - dof.y;
-    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
-    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
-    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
-    return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
-}
+""" + _COC + """
 void main() {
     vec2 uv = fragTexCoord;
     float c0 = coc(lin(uv));
@@ -326,7 +331,7 @@ uniform sampler2D texture1;     // full-res depth
 uniform sampler2D texture2;     // half-res bokeh gather (rgb = blur, a = blend)
 uniform vec2 px;
 uniform vec4 dof;
-uniform vec3 dof_t;
+uniform vec4 dof_t;
 uniform float aa;
 uniform float keep;
 uniform float gam;
@@ -334,13 +339,7 @@ out vec4 finalColor;
 """ + FILMIC_FN + """
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
-float coc(float z) {
-    float dz = z - dof.y;
-    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
-    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
-    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
-    return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
-}
+""" + _COC + """
 void main() {
     vec2 uv = fragTexCoord;
     float c0 = coc(lin(uv));
@@ -511,7 +510,7 @@ class Present:
         self.bl_locs = {}                # final shader id -> post-processing uniforms
         self.dest = (0.0, 0.0, 1.0, 1.0)
         self._u_v2 = rl.ffi.new("float[2]")
-        self._u_v3 = rl.ffi.new("float[3]")
+        self._dof_curve = rl.ffi.new("float[4]")
         self._u_v4 = rl.ffi.new("float[4]")
         self._u_f = rl.ffi.new("float *")
 
@@ -527,11 +526,17 @@ class Present:
         """Pass live GameClock.dark (0=day, 1=night) so filmic ACES grading preserves night visibility."""
         self.dark = float(max(0.0, min(1.0, dark)))
 
-    def set_dof(self, strength, focus, near, far, gamma=1.0, keep=1.0):
+    def set_dof(self, strength, focus, near, far, gamma=1.0, keep=1.0, *, fovy=None):
         """This frame's world is a free 3D view: blur by depth around `focus` metres (strength 1 = 8 px at full defocus on a 1080-line frame).
         Call after the world is drawn, before end(); not calling it (or strength 0) leaves the frame exactly as without the effect."""
         self.dof = (strength * 8.0 * vh / 1080.0, max(1.0, focus), near, far) if strength > 0.01 and vh > 0 else None
         self.dof_g, self.dof_keep = gamma, keep
+        # Thin lens at f/1.8 on a 24 mm high sensor. The radius at infinity
+        # scales with output resolution and the player's DoF strength.
+        self._dof_curve[3] = -1.
+        if self.dof and fovy is not None:
+            focal = .012 / math.tan(math.radians(fovy) * .5)
+            self._dof_curve[3] = strength * vh * focal**2 / (2 * 1.8 * .024 * max(.001, self.dof[1]-focal))
 
     def _depth_tex(self):
         """A depth texture in place of the render texture's depth renderbuffer (sampled by the blur; same storage, no extra pass)."""
@@ -802,7 +807,7 @@ class Present:
             tf = max(0.0, min(1.0, dof[1] / max(dof[3], 1e-3))) ** gam
             self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
             self._u_v4[0], self._u_v4[1], self._u_v4[2], self._u_v4[3] = dof[0], dof[1], dof[2], dof[3]
-            self._u_v3[0], self._u_v3[1], self._u_v3[2] = tf, 1.0 / max(1.0 - tf, 1e-3), 1.0 / max(tf, 1e-3)
+            self._dof_curve[0], self._dof_curve[1], self._dof_curve[2] = tf, 1.0 / max(1.0 - tf, 1e-3), 1.0 / max(tf, 1e-3)
             depth_tex = rl.Texture(self.depth, self.rt.texture.width, self.rt.texture.height, 1, 19)
             if vw >= 1920 and vh >= 1080:
                 if self.dof_rt is None:
@@ -818,7 +823,7 @@ class Present:
                 hsh, hloc = self.dhsh, self.dhloc
                 rl.set_shader_value(hsh, hloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
                 rl.set_shader_value(hsh, hloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
-                rl.set_shader_value(hsh, hloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                rl.set_shader_value(hsh, hloc["dof_t"], self._dof_curve, rl.SHADER_UNIFORM_VEC4)
                 self._u_f[0] = gam
                 rl.set_shader_value(hsh, hloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
                 self._u_f[0] = keep
@@ -838,7 +843,7 @@ class Present:
                 csh, cloc = self.dcsh, self.dcloc
                 rl.set_shader_value(csh, cloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
                 rl.set_shader_value(csh, cloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
-                rl.set_shader_value(csh, cloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                rl.set_shader_value(csh, cloc["dof_t"], self._dof_curve, rl.SHADER_UNIFORM_VEC4)
                 self._u_f[0] = gam
                 rl.set_shader_value(csh, cloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
                 self._u_f[0] = keep
@@ -858,7 +863,7 @@ class Present:
                 sh = self.dsh
                 rl.set_shader_value(sh, self.dloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
                 rl.set_shader_value(sh, self.dloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
-                rl.set_shader_value(sh, self.dloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                rl.set_shader_value(sh, self.dloc["dof_t"], self._dof_curve, rl.SHADER_UNIFORM_VEC4)
                 self._u_f[0] = gam
                 rl.set_shader_value(sh, self.dloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
                 self._u_f[0] = keep

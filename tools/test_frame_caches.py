@@ -17,6 +17,26 @@ from renderer_v2 import submission
 
 
 class FrameCaches(unittest.TestCase):
+    def test_flying_over_courtyard(self):
+        # Cooks have attached utensils and no player key. In flight the
+        # missing key and the absent walker must never identify the same actor.
+        cook = (1.,0.,1.,0.,100,0,render.characterart.AJVAR_BASE,0,0.,0.,None,None,-1,None)
+        walker = cook[:6] + (12,) + cook[7:] + (123,)
+        renderer = NS()
+        seen = []
+        renderer._ped_pass = lambda people, hero: seen.append(renderer._live)
+        with patch.object(render.actions, "PLAYER", [None]):
+            render.Renderer._draw_ped_models(renderer, [cook])
+            self.assertEqual(seen, [None])
+            render.actions.PLAYER[0] = 123
+            render.Renderer._draw_ped_models(renderer, [cook, walker], walker)
+            self.assertEqual(seen[-1], (100,12))
+            self.assertIsNone(renderer._live)
+            renderer._ped_pass = Mock(side_effect=RuntimeError("test"))
+            with self.assertRaises(RuntimeError):
+                render.Renderer._draw_ped_models(renderer, [walker], walker)
+            self.assertIsNone(renderer._live)
+
     def test_ground_noise(self):
         for x,z in [(-738,-136),(-18,10),(3270,1500)]:
             p = np.arange(256)*.5+.25

@@ -25,6 +25,10 @@ Before choosing captures, `renderer_v2/skyline_meshes.py` selects visible
 Ultra chunks using projected building extent at capped focal length. Refresh
 selection every 80 ms, enter at 20 px, leave below 14 px. Weight by distance
 from screen centre and estimated upload cost, with a 15% retention bonus.
+After admission, schedule reads by the sum of squared centre-weighted
+projected spans in each group. When the first read is still pending, a
+completed second read can start uploading. Never interrupt partial GPU
+uploads to switch between two retained chunks.
 The 900 m merge in `FarView._plan` exempts tiles containing Ultra sites
 within the non-fading band. Otherwise flight can hide a landmark from the
 selector even when it still spans dozens of pixels. Check the museum from
@@ -67,7 +71,12 @@ cancellation between independent world-coordinate dot products. Bind
 matProjection on custom indirect submissions too. This improves depth
 stability but cannot separate coincident planes. The helicopter chase view
 also increases the near plane gradually up to 4 m at 200 m ground clearance.
-The cockpit keeps its own near plane. Run `tools/test_lod_depth.py`
+The cockpit keeps its own near plane. For perspective cameras with depth
+of field enabled, Present.set_dof caps background blur using a thin lens
+with a 24 mm sensor height and f/1.8 aperture. The old focus band and
+artistic falloff still apply. The limit scales with the actual field of
+view and strength setting. Run tools/test_dof_history.py to check column
+contrast at 400 m, both shader resolutions and image history. Run `tools/test_lod_depth.py`
 and `tools/test_skyline_meshes.py` (optionally with `osm_market_biser`).
 The latter requires installed and cached assets and compares full mesh,
 capture and streamed geometry with the same camera. Its timings include
@@ -200,6 +209,6 @@ For nearby materials 17–19 with 98,304 to 16,777,216 corners, `_frame.static_n
 
 After the shared yard index is ready, two terrain workers look ahead up to four ground maps. Yardground._grid_noise computes the same value-noise lattice once per chunk and interpolates horizontally before expanding rows. Ground baking groups consecutive stages in a single render pass until reaching the frame deadline or waiting for terrain data. It closes the pass before yielding. The V2 resident path draws nearby opaque meshes before distant replacements and tree cards. Static sun and local light caches use the streamer's spatial shadow revision log, including tree and building replacements and evictions. Headlight reuse compares with the pose that last drew the static depth. FarView caches replacement ranges until the child plan, near ownership or replacement set changes. City.draw keeps independent GPU input buffers for the main camera and auxiliary shader programs. Reflection probes share one list of roots across six faces, checking sun direction and shadow strength when starting a cube. Forest vertex rejection bounds the most face-on point of a crossed card before applying the existing fragment cutoff.
 
-Market counters use modelpool jobs. The renderer caches each row’s stall positions, ground heights and heading once per world, keeping produce and shoppers on the same board. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only.
+Market counters use modelpool jobs. The renderer caches each row’s stall positions, ground heights and heading once per world, keeping produce and shoppers on the same board. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only. Only a non-null walker ID in actor slot 14 can select the live hero. A courtyard cook has a shorter tuple ending in an empty carried-item slot. An absent player in a vehicle must never match that empty slot. Test this case with tools/test_frame_caches.py.
 
 Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4` for the six daytime stress routes. Use `--lean` in place of `--gpu` to omit pass wrappers, hardware polling and draw counters. The instrumented benchmark keeps one NVIDIA sampler process for the capture. The selected, resident, near and drawn counts can overlap since the street owns nearby meshes. Inspect logs for errors in that mode. With `--shots PREFIX`, each route captures PNGs at 60% and 90% of the settling window. Image export runs after the measurement window so PNG encoding cannot delay the arrival of the next chunk. Compare pending_at_player with owners_at_player for the padded Ultra footprints on the profiled route. An indoor simulation flag alone does not establish that the hall is drawn. Check segment kmh and GTC inside_frames as well as frame times. The benchmark uses scripted controls with fixed simulation steps. Wall-time windows cover different distances at different frame rates. GPU timestamp spans include submission gaps and cannot be summed with CPU spans to estimate latency.

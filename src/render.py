@@ -3323,7 +3323,12 @@ def _with_actions():
                 hero = next((i for i, p in enumerate(peds) if p is hero_shadow), None)
                 peds = [swapped.get(i, p) for i, p in enumerate(peds)]
                 hero_shadow = peds[hero] if hero is not None else hero_shadow
-        mine = None if getattr(self, "_mirror", False) else next((p for p in peds if p[-1] == actions.PLAYER[0]), None)
+        # Short tuples such as courtyard cooks have no actor key. Their
+        # empty carried-item slot must not match an absent walker in a vehicle.
+        player = actions.PLAYER[0]
+        mine = None
+        if player is not None and not getattr(self, "_mirror", False):
+            mine = next((p for p in peds if len(p) > 14 and p[14] == player), None)
         if mine and getattr(self, "_kit_walker", None) and mine[-1] == id(self._kit_walker):
             posed = fieldart.pose(mine, self._kit_walker, self._kit)
             peds = [posed if p is mine else p for p in peds]
@@ -3332,8 +3337,10 @@ def _with_actions():
             mine = posed
         self._live = mine and (characterart.hero_arch(mine[4]), mine[6])
         self._live_grip = None
-        self._ped_pass(peds, hero_shadow)
-        self._live = None
+        try:
+            self._ped_pass(peds, hero_shadow)
+        finally:
+            self._live = None
         for old, new, act in shaking:
             if new[-1] == actions.PLAYER[0] and self._live_grip is not None:
                 grip = self._live_grip

@@ -64,6 +64,29 @@ def check_flight():
         assert sum(scene.sites[k][1] for k in scene.selected)<=8000000
 
 
+def check_upload_order():
+    from concurrent.futures import Future
+    scene = SkylineMeshes.__new__(SkylineMeshes)
+    scene.world = SimpleNamespace(chunk=120)
+    scene.ready, scene.pending, scene.prefetch, scene.selected = {}, None, None, set()
+    a, b = (0,0), (1,0)
+    scene.sites = {a: ([((0.,0.,0.),40.)],60000,[]),
+                   b: ([((x,0.,0.),34.) for x in (-30.,0.,30.)],1200000,[])}
+    scene.ultra = set(scene.sites)
+    cam = rl.Camera3D(rl.Vector3(0,0,500),rl.Vector3(),rl.Vector3(0,1,0),60.,0)
+    scene.select(scene.sites,{},Frustum(cam,16/9,2000),1200.)
+    assert scene.order == [b,a]
+    slow, fast = Future(), Future()
+    scene.pending, scene.prefetch = (b,slow), (a,fast)
+    scene.partial = []
+    fast.set_result([])
+    scene.advance()
+    assert a in scene.ready and scene.pending == (b,slow)
+    slow.set_result([])
+    scene.advance()
+    assert b in scene.ready and scene.pending is None
+
+
 def check_ordinary():
     # Spans bracket an unrelated street prop. Upload the buildings as one
     # draw, keeping the previous last-to-first order of same-material spans.
@@ -153,6 +176,7 @@ def main():
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(1080,1080,"Skyline detail comparison")
     check_flight()
+    check_upload_order()
     check_ordinary()
     rt = rl.load_render_texture(1080,1080)
     tex = rl.Texture(rl.rl_get_texture_id_default(),1,1,1,7)

@@ -3797,7 +3797,8 @@ def main():
                 if o_ is not None and cfg.get("dof_k", 1.0) > 0.0:
                     present.set_dof(cfg.get("dof_k", 1.0), math.dist((cam.position.x, cam.position.y, cam.position.z), (o_.x, foc_h, o_.y)),
                                     *renderer._clip, cfg.get("dof_g", 0.4),
-                                    max(1.5, vehicles.HALF_L[o_.kind] + 0.8) if o_ is sim.car else 1.5)
+                                    max(1.5, vehicles.HALF_L[o_.kind] + 0.8) if o_ is sim.car else 1.5,
+                                    fovy=cam.fovy if cam.projection == rl.CAMERA_PERSPECTIVE else None)
             if lod and not indoor_:
                 night.footprints = getattr(renderer, "footprints", ())
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)

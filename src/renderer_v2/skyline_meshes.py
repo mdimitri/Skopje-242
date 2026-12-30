@@ -101,7 +101,7 @@ class SkylineMeshes:
             # Prioritize visible detail per upload. Near the optical axis a small
             # landmark can matter more than a large peripheral housing block.
             retained = key in self.selected
-            priority = 0.
+            priority = coverage = 0.
             for center, size in boxes:
                 if not fr.sphere(*center,size*.87):
                     continue
@@ -113,25 +113,30 @@ class SkylineMeshes:
                 delta = tuple(a-b for a,b in zip(center,fr.p))
                 u = sum(a*b for a,b in zip(delta,fr.r))/(fr.th*depth)
                 v = sum(a*b for a,b in zip(delta,fr.u))/(fr.tv*depth)
-                priority = max(priority, pixels/(1.+8.*(u*u+v*v)))
+                span = pixels/(1.+8.*(u*u+v*v))
+                priority = max(priority,span)
+                coverage += span*span
             if priority:
                 priority *= (1.15 if retained else 1.) / math.sqrt(cost+60000)
-                candidates.append((regular, key in near, -priority, key, cost))
+                candidates.append((regular, key in near, -priority, key, cost, coverage))
 
         budget = MAX_CORNERS
         selected = set()
-        self.order.clear()
+        uploads = []
         # Use remaining room for the four most prominent ordinary blocks.
         # Keep the same memory limit and give installed landmarks first pick.
         ordinary = 0
-        for regular, _, _, key, cost in sorted(candidates):
+        for regular, overlaps, _, key, cost, coverage in sorted(candidates):
             if regular and ordinary == 4:
                 break
             if cost <= budget:
                 ordinary += regular
                 selected.add(key)
                 budget -= cost
-                self.order.append(key)
+                uploads.append((regular,overlaps,-coverage,key))
+        # Cost determines what fits. Once admitted, start the groups with
+        # the most projected area first, including multipart landmarks.
+        self.order = [key for *_,key in sorted(uploads)]
         self.selected = selected.copy()
         # Spare capacity keeps recently visible meshes warm across a camera turn.
         for key in reversed(self.ready):
@@ -164,7 +169,12 @@ class SkylineMeshes:
             if other is not None:
                 self.prefetch = (other,self.worker.submit(self._read,other))
         if not job.done():
-            return
+            if self.prefetch is None or not self.prefetch[1].done():
+                return
+            # A pending read owns no GL state yet. Publish an already prepared
+            # neighbour while that worker finishes, without interrupting uploads.
+            self.pending, self.prefetch = self.prefetch, self.pending
+            key, job = self.pending
         parts = job.result()
         deadline = time.perf_counter()+.00065
         while parts:
