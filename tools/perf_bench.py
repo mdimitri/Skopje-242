@@ -13,6 +13,7 @@ from contextlib import contextmanager
 import cProfile
 import math
 import ctypes
+import hashlib
 import json
 import os
 import pstats
@@ -48,11 +49,23 @@ ap.add_argument("--own", action="store_true", help="keep the graphics options of
 ap.add_argument("--hidden", action="store_true", help="hidden window, no focus taken")
 ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
 ap.add_argument("--routes", action="store_true", help="1080p chase stress routes with traffic, flight and walking")
+ap.add_argument("--realtime", action="store_true", help="drive route controls and Sim.update from elapsed time at 60 ticks/s")
+ap.add_argument("--trace-workers", action="store_true", help="time each traffic batch once, including worker thread CPU and coasting loss")
+ap.add_argument("--camera-track", help="replay the cameras of a matching real-time route log over live gameplay, for visual diagnostics")
+ap.add_argument("--seed", type=int, default=1, help="game simulation seed (live worker scheduling still varies)")
 ap.add_argument("--jane-flight", action="store_true", help="run just the westbound Novo Lisice to Tri Biseri flight")
 ap.add_argument("--flight-qa", action="store_true", help="compare live and full-source building passes, invalidates timing")
 ap.add_argument("--lean", action="store_true", help="measure frame times without pass wrappers, GPU polling or draw counters")
 a = ap.parse_args()
 a.routes |= a.jane_flight
+if a.realtime and not a.routes:
+    ap.error("--realtime requires --routes or --jane-flight")
+if a.camera_track and not a.realtime:
+    ap.error("--camera-track requires --realtime")
+if a.realtime and a.flight_qa:
+    ap.error("offline full-mesh comparisons interrupt the real-time clock")
+if a.trace_workers:
+    os.environ["SK242_BENCH_STEPS"] = "1"
 if a.flight_qa and not (a.shots and a.jane_flight):
     ap.error("--flight-qa requires --shots and --jane-flight")
 if a.lean and (a.gpu or a.prof):
@@ -64,7 +77,7 @@ if a.routes:
 
 rw, rh = (int(v) for v in a.res.lower().split("x"))
 
-game = ["main.py", "--test", "30000", "--world", os.path.abspath(a.world), "--hour", "17.5"]
+game = ["main.py", "--test", "30000", "--world", os.path.abspath(a.world), "--hour", "17.5", "--seed", str(a.seed)]
 os.environ["SK242_PERF_KEEP_MODE"] = "1"
 if a.view == "inside":
     os.environ["SK242_TEST_COCKPIT"] = "1"
@@ -153,6 +166,36 @@ settings_mod.Settings.__init__ = _settings
 
 import main as M  # noqa: E402
 import raylib  # noqa: E402
+from route_clock import CameraTrack, DispatchTrace, HZ, RouteClock, boulevard  # noqa: E402
+
+if a.realtime:
+    _fit = M.fit_window
+
+    def _identity():
+        from pathlib import Path
+        files = [Path(a.world) / "manifest.json", Path("assets/ultra.json"),
+                 Path("src/_frame.json"), Path("tools/perf_bench.py"), Path("tools/route_clock.py")]
+        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files if p.is_file()}
+        if a.camera_track:
+            hashes["camera_source"] = hashlib.sha256(Path(a.camera_track).read_bytes()).hexdigest()
+        try:
+            revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            changes = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"])
+        except (OSError, subprocess.CalledProcessError):
+            revision, changes = None, None
+        return dict(revision=revision, tracked_changes=bool(changes) if changes is not None else None,
+                    files=hashes, seed=a.seed, segment_s=a.seg, settle_s=a.settle,
+                    python=sys.version, adaptive=os.environ.get("SK242_PERF_ADAPTIVE") == "1")
+
+    identity = _identity()
+
+    def _fit_native(w, h):
+        mon = rl.get_current_monitor()
+        if w <= rl.get_monitor_width(mon) and h + 80 <= rl.get_monitor_height(mon):
+            return w, h
+        return _fit(w, h)
+
+    M.fit_window = _fit_native
 
 
 # ---- Windows process CPU time helper (for measuring traffic worker process CPU too) ----
@@ -257,6 +300,39 @@ if a.session:
         jane = CubicSpline(distances,path)
         flight_seconds = distances[-1]/MAX_HELI_SPEED
         a.duration = (0 if a.jane_flight else 6)*(a.seg+a.settle)+a.settle+flight_seconds
+
+if a.camera_track:
+    from types import SimpleNamespace
+    from selfie import Selfie, VIEW
+
+    with open(a.camera_track, encoding="utf-8") as file:
+        source = json.load(file)
+    if not source.get("realtime") or source.get("errors") or source["rt_size"] != [rw, rh]:
+        ap.error("camera source needs matching resolution and a clean real-time run")
+    track = CameraTrack(source)
+    if set(track.tracks) != ({6} if a.jane_flight else set(range(7))):
+        ap.error("missing or unexpected camera routes")
+    for i, (ticks, _) in track.tracks.items():
+        start = 0 if a.jane_flight else i * (a.seg + a.settle)
+        end = start + a.settle + (flight_seconds if i == 6 else a.seg)
+        if abs(ticks[0]/HZ-start) > .25 or abs(ticks[-1]/HZ-end) > .25:
+            ap.error("camera schedule differs from the requested segments")
+    del source
+    _chase = Selfie.chase
+
+    def _recorded_chase(self, sim, world, dt):
+        if "seg" not in cur:
+            return _chase(self, sim, world, dt)
+        pose = track.at(cur["seg"], state["route_clock"].ticks)
+        x,z = pose[-2:]
+        sim.bench_eye = SimpleNamespace(x=x, y=z)
+        cur["stream_focus"] = [x,z]
+        self.cam = rl.Camera3D(rl.Vector3(*pose[:3]), rl.Vector3(*pose[3:6]),
+                               rl.Vector3(*pose[6:9]), pose[9], rl.CAMERA_PERSPECTIVE)
+        r = VIEW * 1.35 * (2 if cur["seg"] in (1,6) else 1)
+        return self.cam, (x-r,z-r,x+r,z+r)
+
+    Selfie.chase = _recorded_chase
 _hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
 if not a.lean:
     _hw_thread.start()
@@ -431,6 +507,11 @@ def _route_step(sim, i, t):
         cur["kmh"] = c.speed*3.6
         if i==1:
             return dict(throttle=1.,steer=0.)
+        if a.realtime:
+            lane, margins, controls = boulevard(c, sim.w.spawn, sim.traffic.cars, state.get("lane"))
+            state["lane"] = lane
+            cur["drive"] = dict(controls, lane=lane, margins=margins, health=c.health, heading=c.h)
+            return controls
         # Stay on the boulevard and steer around slower traffic ahead.
         x,z,h = sim.w.spawn
         dx,dz = math.cos(h),math.sin(h)
@@ -457,10 +538,10 @@ def _route_step(sim, i, t):
 import cpusched  # noqa: E402 - src is on the path by now
 
 
-def _session_step(self, inp):
+def _session_step(self, inp, elapsed=None):
     """Where the scripted session is now: jump to the next district, hold its hour, walk / fire."""
     from geo import project
-    t, i = time.perf_counter() - state["t_m0"], 0
+    t = time.perf_counter() - state["t_m0"] if elapsed is None else elapsed
     for i, (_n, _la, _lo, _h) in enumerate(SEGS):
         if a.jane_flight and i<6:
             continue
@@ -496,7 +577,24 @@ def _session_step(self, inp):
 def _bench_sim_update(self, dt, inp, steps):
     sim_ref[0] = self
     cur["pmode"], cur["hour"] = self.mode, self.clock.hour
-    if a.routes and not state["measuring"]:
+    if a.realtime and state["measuring"]:
+        clock = state["route_clock"]
+
+        def tick(t):
+            controls = _session_step(self, inp, t)
+            _sim_update(self, 1 / HZ, controls, steps)
+
+        timing = clock.advance(time.perf_counter(), tick)
+        if not timing["steps"]:
+            cur.update(state.get("last_route", {"settle": True}))
+        else:
+            state["last_route"] = {k: cur[k] for k in ("seg", "settle", "kmh", "flight_m",
+                                                       "walk_x", "walk_z", "inside") if k in cur}
+        cur["clock"] = clock.sample(timing, self.sim_t)
+        actor = self.walker if self.mode == "foot" else self.car
+        cur["xy"] = [actor.x, actor.y]
+        cur["density"] = [self.dens_traffic, self.dens_peds]
+    elif a.routes and not state["measuring"]:
         inp = dict(inp,handbrake=True,throttle=0.,steer=0.,horn=False)
     elif state["measuring"] and a.session:
         inp = _session_step(self, inp)
@@ -508,7 +606,7 @@ def _bench_sim_update(self, dt, inp, steps):
     elif state["ready"] is not None:
         # Hold peak rush hour during warm-up so traffic & peds densify maximally
         self.clock.hour = 17.5
-    res = _sim_update(self, dt, inp, steps)
+    res = None if a.realtime and state["measuring"] else _sim_update(self, dt, inp, steps)
     cur["hour"] = round(self.clock.hour, 3)
     cur["dark"] = round(self.clock.dark, 3)
     cur["cars"] = len(self.traffic.cars)
@@ -521,6 +619,18 @@ def _bench_sim_update(self, dt, inp, steps):
 
 
 M.Sim.update = _bench_sim_update
+
+if a.trace_workers:
+    import trafficproc
+    _tp_step = trafficproc.TrafficProc.step
+    trace = DispatchTrace()
+
+    def _trace_dispatch(tp, dt, *args):
+        result, event = trace.step(tp, dt, tp.sim.sim_t, _tp_step, *args)
+        cur.setdefault("traffic_steps", []).append(event)
+        return result
+
+    trafficproc.TrafficProc.step = _trace_dispatch
 
 # ---- Hook Guard.run & subsystem methods ----
 orig_run = M.Guard.run
@@ -681,7 +791,7 @@ for module, cls, methods in (
         if not a.lean:
             _sub(module, cls, method)
 
-if a.lean and a.shots:
+if a.lean and (a.shots or a.realtime):
     from render import Renderer
     _original_draw = Renderer.draw
 
@@ -794,6 +904,11 @@ def end_drawing():
     t1 = time.perf_counter()
     cur["swap"] = (t1 - t0) * 1000
     if renderer_ref[0] is not None:
+        if a.realtime and state["measuring"]:
+            cam = renderer_ref[0]._cam
+            cur["camera"] = [cam.position.x, cam.position.y, cam.position.z,
+                             cam.target.x, cam.target.y, cam.target.z,
+                             cam.up.x, cam.up.y, cam.up.z, cam.fovy]
         cur["drawn_chunks"] = renderer_ref[0].drawn_chunks
         cur["drawn_meshes"] = renderer_ref[0].drawn_meshes
         if a.routes and state["measuring"]:
@@ -839,6 +954,10 @@ def end_drawing():
         cur["exclusive_ms"] = {k: round(v / 1e6, 4) for k, v in exclusive.items()}
         cur["worker_ms"] = dict(worker)
         if state["measuring"]:
+            if a.realtime:
+                cur["focused"] = rl.is_window_focused()
+                cur["present_s"] = t1
+                cur["frame_id"] = len(frames)
             cur["t_rel"] = round(t1 - state["t_m0"], 4)
             cur["cpu_main"] = (time.thread_time() - state.get("tt", 0.0)) * 1000 if "tt" in state else 0.0
             frames.append(cur)
@@ -865,8 +984,12 @@ def end_drawing():
         if dense:
             state["measuring"] = True
             state["warm_frames"] = wf
+            state["warm_population"] = [cars, ctgt, peds, ptgt]
             state["warm_s"] = t1 - state["t_ready"]
             state["t_m0"] = t1
+            if a.realtime:
+                state["route_clock"] = RouteClock(t1, sim.sim_t)
+                state["refresh"] = rl.get_monitor_refresh_rate(rl.get_current_monitor())
             state["c0"] = time.process_time()
             state["tm0"] = time.thread_time()
             if sim is not None and getattr(sim, "tproc", None) is not None:
@@ -948,7 +1071,10 @@ for img,outp in _screens:
 if not frames:
     raise SystemExit(f"[bench] no measured frames (exit={exit_code})")
 
+transitions = []
 if a.session:
+    if a.realtime:
+        transitions = [f for f in frames if f.get("settle", True)]
     _cal = sorted(f["calib"] for f in frames if "calib" in f)
     state["calib"] = round(_cal[len(_cal) // 2], 3) if _cal else None
     state["calib_by_stop"] = []                       # [speed reference, {logical CPU: frames}] for each of the 8 stops
@@ -1056,6 +1182,15 @@ one_pct_low_ms = statistics.mean(q[-one_pct_count:])
 
 out = {
     "tag": a.tag,
+    "identity": identity if a.realtime else None,
+    "realtime": a.realtime,
+    "camera_track": a.camera_track,
+    "trace_workers": a.trace_workers,
+    "refresh_hz": state.get("refresh"),
+    "hidden": a.hidden,
+    "muted": a.mute,
+    "shots": bool(a.shots),
+    "transitions": transitions,
     "flight_qa": a.flight_qa,
     "lean": a.lean,
     "view": a.view,
@@ -1067,6 +1202,7 @@ out = {
     "settings": effective_settings,
     "startup_s": round(state["startup_s"], 2),
     "warm_frames": state["warm_frames"],
+    "warm_population": state.get("warm_population"),
     "warm_s": round(state["warm_s"], 2),
     "wall_s": round(wall, 3),
     "frames": n,

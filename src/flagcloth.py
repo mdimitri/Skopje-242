@@ -100,16 +100,21 @@ class Motion:
             self.takes = [(np.cumsum(d[f"take{k}"], 0, dtype=np.int32) * float(d["unit"])).reshape(-1, 231, 3).astype(np.float32)
                           for k in range(len(self.hoists))]
 
-    def at(self, t, x, z, h):
-        """(places of the 21 x 11 nodes in hoists, direction of the wind) for the flag at x, z with hoist h."""
+    def pole(self, x, z, h):
         own = (x * .377 + z * .619) % 1.                                     # each flag is a little out of step and stands a little differently
         take = self.takes[int(np.abs(self.hoists - h).argmin())]
-        f = (t - (x * wind.WAY[0] + z * wind.WAY[1]) / wind.GUST_SPEED - 1.6 * own) * self.fps
+        turn = math.atan2(wind.WAY[1], wind.WAY[0]) + .3 * (own - .5)
+        delay = (x * wind.WAY[0] + z * wind.WAY[1]) / wind.GUST_SPEED
+        return take, delay, 1.6 * own, (math.cos(turn), math.sin(turn))
+
+    def at(self, t, x, z, h):
+        """(places of the 21 x 11 nodes in hoists, direction of the wind) for the flag at x, z with hoist h."""
+        take, delay, offset, way = self.pole(x,z,h)
+        f = (t - delay - offset) * self.fps
         k = math.floor(f)
         f -= k
         a, b, c, d = (take[(k + i) % len(take)] for i in (-1, 0, 1, 2))
-        turn = math.atan2(wind.WAY[1], wind.WAY[0]) + .3 * (own - .5)
-        return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))), (math.cos(turn), math.sin(turn))
+        return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))), way
 
 
 VS = """#version 330
@@ -164,6 +169,10 @@ class Cloth:
         from gl3d import rl, ffi
         self.flags = flags
         self.motion = Motion()
+        from frame_native import driver
+        self.native = getattr(driver, "cloth", None)
+        if self.native:
+            self.poles = [(self.motion.pole(x,z,h), (x,y,z,h)) for x,z,y,h in flags]
         fs = gl3d.DETAIL_FS
         sh = rl.load_shader_from_memory(VS, fs[:fs.index("void main(){")] + FS_MAIN)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
@@ -197,16 +206,30 @@ class Cloth:
         if not len(self.flags):
             return
         from gl3d import rl, ffi
-        near = self.flags[np.hypot(self.flags[:, 0] - eye[0], self.flags[:, 1] - eye[2]) < FAR]
-        near = [f for f in near if seen(f[0], f[1], f[2], 2.5 * f[3])]
-        if not near:
+        near = np.flatnonzero(np.hypot(self.flags[:, 0] - eye[0], self.flags[:, 1] - eye[2]) < FAR)
+        visible = []
+        for i in near:
+            x,z,y,h = self.flags[i]
+            if seen(x,z,y,2.5*h):
+                visible.append(i)
+        if not visible:
             return
         rl.rl_disable_backface_culling()
-        for x, z, y, h in near:
-            nodes, way = self.motion.at(t, x, z, h)
-            nodes = np.ascontiguousarray(nodes, np.float32)
-            rl.set_shader_value_v(self.sh, self.loc["node"], ffi.cast("float *", nodes.ctypes.data), rl.SHADER_UNIFORM_VEC3, len(nodes))
-            rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[2]", way), rl.SHADER_UNIFORM_VEC2)
-            rl.set_shader_value(self.sh, self.loc["flag"], ffi.new("float[4]", [x, y, z, h]), rl.SHADER_UNIFORM_VEC4)
-            rl.draw_model(self.model, (0., 0., 0.), 1., rl.WHITE)
-        rl.rl_enable_backface_culling()
+        try:
+            if self.native:
+                m = self.model
+                for i in visible:
+                    (take, delay, offset, way), flag = self.poles[i]
+                    self.native(take, (t-delay-offset)*self.motion.fps, way, flag,
+                                m.meshes[0], m.materials[0], m.transform, self.loc["node"], self.loc["wind"], self.loc["flag"])
+                return
+            for i in visible:
+                x,z,y,h = self.flags[i]
+                nodes, way = self.motion.at(t, x, z, h)
+                nodes = np.ascontiguousarray(nodes, np.float32)
+                rl.set_shader_value_v(self.sh, self.loc["node"], ffi.cast("float *", nodes.ctypes.data), rl.SHADER_UNIFORM_VEC3, len(nodes))
+                rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[2]", way), rl.SHADER_UNIFORM_VEC2)
+                rl.set_shader_value(self.sh, self.loc["flag"], ffi.new("float[4]", [x, y, z, h]), rl.SHADER_UNIFORM_VEC4)
+                rl.draw_model(self.model, (0., 0., 0.), 1., rl.WHITE)
+        finally:
+            rl.rl_enable_backface_culling()

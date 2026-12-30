@@ -316,6 +316,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     uid_next = 1 + 2 * wi                                         # worker uids are odd, the game's even; worker wi: 2k+1 with k = wi mod nw
     ghost_objs, gset = {}, set()                                  # neighbour shards' cars (read-only copies)
     bodies, static_bodies, peds = {}, {}, {}
+    trace_steps = os.environ.get("SK242_BENCH_STEPS") == "1"
     while True:
         try:
             msg = conn.recv()
@@ -330,6 +331,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 conn.send(("insp", _inspect(tr, by_uid, msg["inspect"])))
                 continue
             t0 = time.perf_counter()
+            if trace_steps:
+                cpu0 = time.thread_time()
             kills, adds, pokes = msg["kill"], msg["add"], msg["poke"]
             if gset:
                 tr.cars = [c for c in tr.cars if c not in gset]
@@ -532,8 +535,12 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 sent[c.uid] = st
             if os.environ.get("SK242_WTIME"):
                 print(f"[w{wi}] traffic {(t_a - t0) * 1000:.1f} peds {(t_b - t_a) * 1000:.1f} rest {(time.perf_counter() - t_b) * 1000:.1f} n={len(pd.list)} uniq={len({q.pid for q in pd.list})} by={len(pd_by)} pa={len(msg.get('pa', ()))} pk={len(msg.get('pk', ()))}", flush=True)
-            conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, owned_queue,
-                       (time.perf_counter() - t0) * 1000.0, pst, pgone, fst, fev, crr))
+            reply = ("ok", out, tr.signals.pre, shop, tr.despawned, owned_queue,
+                     (time.perf_counter() - t0) * 1000.0, pst, pgone, fst, fev, crr)
+            if trace_steps:
+                reply += ({"pid": os.getpid(), "elapsed_ms": reply[6],
+                           "cpu_ms": (time.thread_time() - cpu0) * 1000, "started": t0},)
+            conn.send(reply)
         except Exception:  # noqa: BLE001
             conn.send(("err", traceback.format_exc()))
             return
@@ -557,6 +564,10 @@ class _W:
 
 
     def _pump(self):
+        trace_steps = os.environ.get("SK242_BENCH_STEPS") == "1"
+        if trace_steps:
+            from collections import deque
+            self.bench_times = deque(maxlen=2)
         while True:
             msg = self.tx.get()
             try:
@@ -565,7 +576,13 @@ class _W:
                     if msg is not _STOP:
                         # poll() can be true with only part of a large message
                         # available. Receive and decode it away from the frame.
-                        self.stash = self.conn.recv()
+                        reply = self.conn.recv()
+                        if trace_steps and reply[0] == "ok":
+                            sample = reply[-1]
+                            sample["received"] = time.perf_counter()
+                            self.bench_times.append(sample)
+                            reply = reply[:-1]
+                        self.stash = reply
             except Exception as e:  # noqa: BLE001
                 self.tx_err = e
             finally:

@@ -13,6 +13,9 @@ import markets
 CITY = "--city" in sys.argv
 if CITY:
     sys.argv.remove("--city")
+RENDER = "--render" in sys.argv
+if RENDER:
+    sys.argv.remove("--render")
 
 
 class Markets(unittest.TestCase):
@@ -39,10 +42,79 @@ class Markets(unittest.TestCase):
         self.w.th = lambda *a: self.fail("cached row read terrain twice")
         self.assertEqual(list(marketart.nearby(self.w,0,0,35,cache)),bays)
         self.assertEqual(list(marketart.nearby(self.w,0,0,2,cache)),[])
-        for pattern,x,y,z,angle,pos in bays:
+        for pattern,x,y,z,angle,pos,transform in bays:
             self.assertAlmostEqual(y,x-z+.1)
             self.assertAlmostEqual(pos.y,y,places=5)
+            self.assertEqual((transform.m12,transform.m13,transform.m14),(pos.x,pos.y,pos.z))
+            self.assertAlmostEqual(transform.m0,math.cos(math.radians(angle)),places=5)
+            self.assertAlmostEqual(transform.m8,math.sin(math.radians(angle)),places=5)
         self.assertEqual(pattern,24)
+
+    @unittest.skipUnless(RENDER, "use --render for stock drawing parity")
+    def test_native_stock(self):
+        import fastrl
+        import frame_native
+        import gl3d
+        import marketart
+        import numpy as np
+        import raylib
+        from test_building_lod import rl, pixels
+        from unittest.mock import patch
+        rl.set_trace_log_level(rl.LOG_WARNING)
+        rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+        rl.init_window(800,600,"Market stock parity")
+        try:
+            driver = frame_native.bind_graphics(raylib)
+            if not driver:
+                self.skipTest("native draw unavailable")
+            self.assertIsNone(gl3d.geometry.ACTIVE)
+            v = rl.Vector3
+            rt = rl.load_render_texture(800,600)
+            camera = rl.Camera3D(v(4,4,8),v(0,1,0),v(0,1,0),52,0)
+            gl3d.weather_frame(camera.position,.6,0.,0.,0.,hour=13.)
+
+            def capture(mode):
+                with patch.object(frame_native, "driver", mode):
+                    rl.begin_texture_mode(rt)
+                    rl.clear_background(rl.MAGENTA)
+                    rl.begin_mode_3d(camera)
+                    marketart.draw(renderer)
+                    rl.end_mode_3d()
+                    rl.end_texture_mode()
+                    return pixels(rt)
+
+            for small in (False, True):
+                for a in (0., .782, 1.571):
+                    world = SimpleNamespace(market_rows=[(0.,0.,a,3,small)], market_types=["bit"], th=lambda x,z:0.)
+                    frustum = SimpleNamespace(lod_fpx=935, sphere=lambda *args:True)
+                    renderer = SimpleNamespace(w=world, market_models={}, market_rows={}, frustum=frustum)
+                    for d in (8.,24.,42.):
+                        frustum.p = (0.,2.,d)
+                        for _ in range(6):  # warm both detail levels under the per-frame creation cap
+                            capture(None)
+                        ref = capture(None)
+                        self.assertGreater(np.count_nonzero(np.any(ref[:,:,:3]!=[255,0,255],axis=2)),100)
+                        np.testing.assert_array_equal(capture(driver),ref)
+            rl.unload_render_texture(rt)
+        finally:
+            rl.close_window()
+
+    def test_crowd_reuses_boards(self):
+        import marketart
+        self.w.market_types = ["bit","flowers"]
+        self.w.th = lambda x,z: x-z
+        self.r.market_rows = {}
+        expected = self.poses(12,1.5)
+        self.w.th = lambda *a: self.fail("food and actors must share board heights")
+        self.assertEqual(len(list(marketart.nearby(self.w,0,0,35,self.r.market_rows))),12)
+        self.assertEqual(self.poses(12,1.5),expected)
+        for person in expected:
+            kind,row,side,slot = person[14]
+            if kind=="market" and slot%2==0:
+                x,z,a,n,small = self.w.market_rows[row]
+                u,v = (slot+1-n)*1.3,.54 if small else side*2.08
+                cx,cz = x+math.cos(a)*u-math.sin(a)*v,z+math.sin(a)*u+math.cos(a)*v
+                self.assertAlmostEqual(person[1],cx-cz+.3)
 
     def test_shift(self):
         self.assertFalse(self.poses(6.99))

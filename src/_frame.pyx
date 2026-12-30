@@ -534,6 +534,40 @@ cdef class Draw:
         self.projection = <Matrix (*)() noexcept><uintptr_t>entry("rlGetMatrixProjection")
         self.matrix = <void (*)(int,Matrix) noexcept><uintptr_t>entry("rlSetUniformMatrix")
 
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def cloth(self, const float[:,:,::1] take, double frame, way, flag,
+              mesh, material, transform, int nodes, int wind, int pole):
+        """One cubic animation sample and draw. No per-node Python objects or temporary arrays."""
+        cdef Py_ssize_t n = take.shape[0]
+        if n < 4 or take.shape[1] != 231 or take.shape[2] != 3 or not isfinite(frame):
+            raise ValueError("invalid flag take")
+        cdef double whole = floor(frame), f = frame-whole
+        cdef Py_ssize_t k = <Py_ssize_t>(whole % n)
+        cdef const float *a = &take[(k+n-1)%n,0,0]
+        cdef const float *b = &take[k,0,0]
+        cdef const float *c = &take[(k+1)%n,0,0]
+        cdef const float *d = &take[(k+2)%n,0,0]
+        cdef float sample[693]
+        cdef float direction[2]
+        cdef float position[4]
+        cdef float q, r
+        cdef int i
+        cdef Mesh *m = <Mesh*>self.ptr(mesh)
+        cdef Material *mat = <Material*>self.ptr(material)
+        cdef Matrix *pose = <Matrix*>self.ptr(transform)
+        direction[0], direction[1] = way
+        position[0], position[1], position[2], position[3] = flag
+        # Coefficients in float32, time in float64, as in Motion.at.
+        for i in range(693):
+            q = <float>2*a[i]-<float>5*b[i]+<float>4*c[i]-d[i]
+            r = <float>3*(b[i]-c[i])+d[i]-a[i]
+            sample[i] = b[i]+.5*f*(c[i]-a[i]+f*(q+f*r))
+        self.set_values(mat.shader,nodes,sample,2,231)
+        self.set_value(mat.shader,wind,direction,1)
+        self.set_value(mat.shader,pole,position,3)
+        self.draw_mesh(m[0],mat[0],pose[0])
+
     def floats(self, shader, int slot, values, int kind, int count):
         # Raylib numbers its float, vec2, vec3, vec4 uniforms 0..3.
         cdef float local[256]

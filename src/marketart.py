@@ -149,27 +149,36 @@ def counter(pattern, distant=False):
     return pos,np.zeros((len(pos),2),np.float32),colors,np.repeat(normals,3,axis=0)
 
 
+def row_bays(world, row, cache):
+    if row not in cache:
+        import pyray as rl
+        import raylib as RL
+        x,z,a,n,small = world.market_rows[row]
+        bays = cache[row] = []
+        produce = world.market_types[row] not in ("flowers","carsija")
+        c,s = math.cos(a),math.sin(a)
+        for side in ((1,) if small else (-1,1)):
+            v = .54 if small else side*2.08
+            angle = -math.degrees(a+(math.pi if side<0 else 0))
+            # Match DrawModelEx's float degree conversion at the opaque/fade handoff.
+            rotation = RL.MatrixRotate(rl.Vector3(0,1,0), np.float32(angle)*np.float32(math.pi/180))
+            for i in range(n):
+                u = (2*i+1-n)*1.3
+                xx,zz = x+c*u-s*v,z+s*u+c*v
+                y = world.th(xx,zz)+.1
+                pattern = (round(xx*7)+round(zz*13)+i*5)%12
+                transform = RL.MatrixMultiply(rotation,RL.MatrixTranslate(xx,y,zz))
+                bays.append((pattern+12*small if produce else 24,xx,y,zz,angle,rl.Vector3(xx,y,zz),transform))
+    return cache[row]
+
+
 def nearby(world, px, pz, radius, cache):
-    import pyray as rl
     # Row positions, board heights and stock are fixed by the installed market.
     # Cache only rows reached by this camera. The fade and visibility stay live.
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
         if (x-px)**2+(z-pz)**2>(radius+n*1.3+3)**2:
             continue
-        if row not in cache:
-            bays = cache[row] = []
-            produce = world.market_types[row] not in ("flowers","carsija")
-            c,s = math.cos(a),math.sin(a)
-            for side in ((1,) if small else (-1,1)):
-                v = .54 if small else side*2.08
-                angle = -math.degrees(a+(math.pi if side<0 else 0))
-                for i in range(n):
-                    u = (2*i+1-n)*1.3
-                    xx,zz = x+c*u-s*v,z+s*u+c*v
-                    y = world.th(xx,zz)+.1
-                    pattern = (round(xx*7)+round(zz*13)+i*5)%12
-                    bays.append((pattern+12*small if produce else 24,xx,y,zz,angle,rl.Vector3(xx,y,zz)))
-        for bay in cache[row]:
+        for bay in row_bays(world,row,cache):
             if (bay[1]-px)**2+(bay[3]-pz)**2<radius**2:
                 yield bay
 
@@ -179,6 +188,7 @@ def draw(renderer):
     import pyray as rl
     import modelpool
     import raylib as RL
+    from frame_native import driver
     fr = renderer.frustum
     px,py,pz = fr.p
     models = renderer.market_models
@@ -186,7 +196,7 @@ def draw(renderer):
     # Warm the shared meshes before the first visible bay, even when approaching backwards.
     built = 0
     up,unit = rl.Vector3(0,1,0),rl.Vector3(1,1,1)
-    for pattern,x,y,z,angle,pos in nearby(renderer.w,px,pz,68*scale,renderer.market_rows):
+    for pattern,x,y,z,angle,pos,transform in nearby(renderer.w,px,pz,68*scale,renderer.market_rows):
         distance = math.hypot(x-px,z-pz,y+1.4-py)/scale
         if distance >= 68:
             continue
@@ -207,13 +217,16 @@ def draw(renderer):
         fade = min(1.,(51-distance)/15)
         tint = rl.WHITE if fade==1. else rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))
         scene = gl3d.geometry.ACTIVE
-        if scene is not None and fade == 1.:
+        if fade == 1.:
             model = models[key]
-            vao = model.meshes[0].vaoId
-            if vao in scene.live:
-                transform = RL.MatrixMultiply(RL.MatrixRotateY(math.radians(angle)),RL.MatrixTranslate(x,y,z))
-                if scene.submit(scene.live[vao],model.materials[0],transform):
-                    continue
-            else:
-                scene.request(vao)
+            if driver:
+                driver.actor(model.meshes[0],model.materials[0],transform)
+                continue
+            if scene is not None:
+                vao = model.meshes[0].vaoId
+                if vao in scene.live:
+                    if scene.submit(scene.live[vao],model.materials[0],transform):
+                        continue
+                else:
+                    scene.request(vao)
         RL.DrawModelEx(models[key],pos,up,angle,unit,tint)

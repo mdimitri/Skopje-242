@@ -129,6 +129,8 @@ def crowd(renderer, rect, hour, t, peds, shadows):
         return
     world = renderer.w
     px,_,pz = renderer.frustum.p
+    from marketart import row_bays
+    cache = getattr(renderer, "market_rows", {})
     near = []
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
         if (x-px)**2+(z-pz)**2 > (82+n*1.3)**2:
@@ -137,10 +139,12 @@ def crowd(renderer, rect, hour, t, peds, shadows):
 
         def person(u,v,h,arch,frame,slot):
             xx,zz = x+c*u-s*v,z+s*u+c*v
-            if (xx-px)**2+(zz-pz)**2 > 82**2 or not renderer._in(xx,zz,rect,1.):
+            if (xx-px)**2+(zz-pz)**2 > 82**2:
                 return
             y = world.ground_y(xx,zz)
-            if close:
+            if not renderer._in(xx,zz,rect,1.,y):
+                return
+            if bays is not None:
                 blend = min(1.,abs(step-.9)/.75) if slot%2 else 0.
                 y = (board_base+(.1 if slot%2 else .3))*(1-blend)+y*blend
             if distance < 10**2 and not walking:
@@ -155,24 +159,28 @@ def crowd(renderer, rect, hour, t, peds, shadows):
         # Stagger aisle visitors between rows. They turn around before reaching the gates.
         for slot,u,v,h,arch,speed in browsers(row,n,small,hour,t):
             xx,zz = x+c*u-s*v,z+s*u+c*v
-            if (xx-px)**2+(zz-pz)**2<82**2 and renderer._in(xx,zz,rect,1.):
+            if (xx-px)**2+(zz-pz)**2<82**2:
                 gy = world.ground_y(xx,zz)
+                if not renderer._in(xx,zz,rect,1.,gy):
+                    continue
                 frame = renderer._gait(arch,t*speed,False,True) if speed else 12
                 peds.append((xx,gy,zz,a+h,arch,row%3,frame,slot%4,0.,gy,None,None,-1,None,
                              ("aisle",row,0,slot)))
                 shadows.append((xx,zz,a+h,.14,.24,60,gy,1.75))
         produce = not types or types[row] not in ("flowers","carsija")
+        bays = row_bays(world,row,cache) if types else None
         for side in range(1 if small else -1,2,2):
             v = .54 if small else side*2.08
             for i in range(n):
                 u = (2*i+1-n)*1.3
-                cx,cz = x+c*u-s*v,z+s*u+c*v
+                if bays is not None:
+                    bay = bays[i if small or side < 0 else n+i]
+                    cx,cz,board_base = bay[1],bay[3],bay[2]-.1
+                else:
+                    cx,cz = x+c*u-s*v,z+s*u+c*v
                 distance = (cx-px)**2+(cz-pz)**2
                 if distance > 84**2:
                     continue
-                close = bool(types)
-                if close:
-                    board_base = world.th(cx,cz)
                 seller,arch,phase,direction,step = stall(row,side,i,hour,t)
                 walking = step!=.9
                 choice = (row*7+side*3+i+5*int(phase//6))%len(marketmoves.SELL)

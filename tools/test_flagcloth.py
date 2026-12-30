@@ -11,6 +11,11 @@ import flagcloth
 import wind
 
 
+RENDER = "--render" in sys.argv
+if RENDER:
+    sys.argv.remove("--render")
+
+
 class FlagTest(unittest.TestCase):
     def test_drawing(self):
         px = flagcloth.pixels(140)[:, :, :3].astype(int)                  # one pixel per unit of the official drawing
@@ -35,6 +40,50 @@ class FlagTest(unittest.TestCase):
         out = flagcloth.without_school_cloth(world, pos, col)
         self.assertTrue((out[:3] == 0).all())
         np.testing.assert_array_equal(out[3:], pos[3:])
+
+    @unittest.skipUnless(RENDER, "use --render for native cloth playback")
+    def test_native_playback(self):
+        import fastrl
+        from test_building_lod import pixels, rl
+        import gl3d
+        rl.set_trace_log_level(rl.LOG_WARNING)
+        rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+        rl.init_window(512,512,"flag playback")
+        try:
+            rt = rl.load_render_texture(512,512)
+            v = rl.Vector3
+            eye = (0.,0.,6.)
+            camera = rl.Camera3D(v(*eye),v(),v(0,1,0),60.,0)
+            flags = np.array([[-2.,0.,1.5,1.3],[.25,0.,1.,2.4],[.5,0.,0.,1.],[800.,0.,1.,1.]])
+            cloth = flagcloth.Cloth(flags)
+            native = cloth.native
+            if native is None:
+                self.skipTest("native draw unavailable")
+            for hour in (13.,23.):
+                gl3d.weather_frame(camera.position,.6,0.,float(hour>18),0.,hour=hour)
+                for t in (0., .013, 8.717, 99.999, 100., 3600.33):
+                    for mode in (None,native):
+                        cloth.native = mode
+                        visited = []
+                        def seen(x,z,y,pad):
+                            visited.append(x)
+                            return x<.5
+                        rl.begin_texture_mode(rt)
+                        rl.clear_background(rl.MAGENTA)
+                        rl.begin_mode_3d(camera)
+                        cloth.draw(t,eye,seen)
+                        rl.end_mode_3d()
+                        rl.end_texture_mode()
+                        self.assertEqual(visited,[-2.,.25,.5])
+                        frame = pixels(rt)
+                        if mode is None:
+                            self.assertGreater(np.count_nonzero(np.any(frame[:,:,:3]!=[255,0,255],axis=2)),500)
+                            ref = frame
+                        else:
+                            np.testing.assert_array_equal(frame,ref)
+            rl.unload_render_texture(rt)
+        finally:
+            rl.close_window()
 
     def test_motion(self):
         m = flagcloth.Motion()

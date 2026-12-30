@@ -1,6 +1,6 @@
 {
- "binary": "d7d7b9075b49f2fb079dccbcd65a68882af18fde",
- "pyx": "289c55ac536ef14d05ab4257fbbd042f8da083bf",
+ "binary": "fb4d6b41b04030a7ada9093d7c61eb106063751e",
+ "pyx": "2fae6e0bad26d926902e6c26038c8e0965de9771",
  "bindings": "377a2efe00c0ee854aaff5abb9ea57e222e07a7a",
  "functions": {
   "trafficproc": {
@@ -82,7 +82,7 @@
   "markets": {
    "stall": "73c0f247d009ed8c945b2d400367b64d1f249f1f",
    "approach": "27ffc92f888c2e0a071b3c8fc42bbb02d27c94ac",
-   "crowd": "0809a0d4eb439e07184856e1aef2def22fbfac95",
+   "crowd": "f7e817e714d68fbb0498b162daff5efe90e7c248",
    "browsers": "8e531d03abbad8f5a60d173ab45e84d2c0cb2a6a"
   },
   "motion": {

@@ -3699,10 +3699,12 @@ def main():
         av_ = sim.car if sim.mode == "car" else sim.walker
         if streamer.building_stream:
             streamer.building_stream.camera(cam, sh)
+        if a.test and ch_on:
+            av_ = getattr(sim, "bench_eye", av_)
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
         streamer.eye_height = max(0., cam.position.y - world.ground_y(fx, fy)) if renderer.heli_view else 0.
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
-            o_ = sim.car if sim.mode == "car" else sim.walker
+            o_ = av_
             far_, near_ = detail_radius * 1.35, detail_radius
             wanted = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)[0]      # all in full quality at once: no second load when they come close
             if last_stream_eye:
