@@ -1,18 +1,45 @@
 {
- "binary": "c11520393596ee141c7b873de33e7fe333a5f375",
- "pyx": "6423d443f1912d871f7ca29f530987a029ca1956",
+ "binary": "f71e47e7862523aefe3299e467de996db14dfa58",
+ "pyx": "df41036df4ae3246b17d968136527a3a99ea473d",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
    "_ease_z": "387de1832493f0b934fc3e0f9671fec6956f03d6",
    "_settle": "67fa06f5f63997e0df460ba9ab834e72b225296d",
    "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db",
+   "peds_post": "ef85a36bb1e6dbc3f8dd8663765d927854e0041b",
    "step": "89011c29caf68ed2a1f6bebab9c50ceeea28d5fa"
   },
   "actors": {
    "_build_crowd_grid": "dd3613c6a6a9d7cccd99d9a6a1e289cdfc4b4dfe",
+   "_separate": "5f6c55b9a0d4a07b176750a2205c6886732a0b0a",
    "_crowd_steer": "84d4b572adb44218620ec76d699f5ae1d02a0eb2",
+   "_step_walk": "28aa82fbc3aed84cc38bd0d7866bc24ea5df15a9",
    "update": "58548932697bf6b57b0751803c74ac1c3ca51267"
+  },
+  "world": {
+   "_between_carriageways": "6783863f2e483b921e963e597977e8ade83edf66",
+   "pedestrian_ground": "e59e7965c56e221f68b85188052d062b837a4248",
+   "th": "dd55d792ff19c6ced9efc2e1008df7e8bdb65389",
+   "ground_y": "2a287e0acb9ee475abd4a4c6ae245f3066bff251",
+   "_ground_y_uncached": "db02408b5cf692c9d253ec1130c59aeb68259e12",
+   "_road_surface_height": "8c8449cf3839b269956471b740b1c35639485413"
+  },
+  "gtchall": {
+   "in_hall": "bb1cb4a1ec49d79704b5ac325a1b9de5c274bffb",
+   "_in": "d3b3da9a6d43b5a3e5f853b12f68df8349e9b803"
+  },
+  "maplayers": {
+   "clusters": "91aaac9d869d4ecaa9f863c4ef7c08edc6305292"
+  },
+  "markets": {
+   "stall": "73c0f247d009ed8c945b2d400367b64d1f249f1f",
+   "approach": "27ffc92f888c2e0a071b3c8fc42bbb02d27c94ac",
+   "crowd": "0809a0d4eb439e07184856e1aef2def22fbfac95",
+   "browsers": "8e531d03abbad8f5a60d173ab45e84d2c0cb2a6a"
+  },
+  "motion": {
+   "draw": "ec12c0e8ab5c1ebc7b90c7b4908676346ed7c3ef"
   },
   "night": {
    "_proj": "e23a0598e6cb29fbaf75b008b74337b79a7f9786",
@@ -28,9 +55,16 @@
   "render": {
    "shadow_actors": "ce7078af64019a93fac70c3684304cc00e5c3b22",
    "_moving_part": "56a9ce0ae9b9eb83acb1b5148c18473b3677f82a",
+   "_cached_ped": "3b49f8b7503ce0bc9bfe7ee79846ab3402366c57",
+   "ped_model": "a4346dd987a8c1b007c86dd20a70d90e2a4748fb",
+   "market_tick": "8fb05ca73ef7ea5281838ff66f387f705b52b8c2",
+   "_ped_visual": "cf0de80c1d31af76773c477711777e167363e98f",
+   "_in": "1f47921884b4286d5c65cf28d60626fa99ec4c3c",
    "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
    "_draw_vehicle_models": "eab96fcd3d5fad46737ae84791d67bf3fd71c935",
    "_draw_ped_models": "9cad6d0b5ac557e34798b0157ac60472f1e15dcb",
+   "depth": "578b7c4218cfecb3f814640f42a9f71e1fc9e831",
+   "sphere": "1db106a5682e6ae06f889d71beb7e24fba6e5a11",
    "_rigid_mat": "8c5b7f8b708a15a34669eae27c71c0502ecb8044",
    "_wheel_mat": "698dbe93c9f3b5f95569710bf568bd7d97f16681"
   }

@@ -256,6 +256,16 @@ def _paving_cells(w, flights):
     return tiles, np.asarray(roads, int), np.asarray(ponds, int)
 
 
+def prepare_clear(w):
+    # Both geometry sets stay fixed for the lifetime of the loaded world.
+    # Build these on the loading thread before concurrent chunk requests.
+    area = getattr(w,"paved",None)
+    if area is not None:
+        w.paving_parts = sh.STRtree(sh.get_parts(area))
+        w.tuft_exclusion = sh.union_all([area,*getattr(w,"open_ground",())])
+        sh.prepare(w.tuft_exclusion)
+
+
 def clear(w, key, arrays, tufts=None):
     """Take the map's own footpaths out of a chunk's road mesh where a square is paved -> (pos, uv, col), tufts."""
     area = getattr(w, "paved", None)
@@ -277,25 +287,36 @@ def clear(w, key, arrays, tufts=None):
     corners = sh.contains_xy(area, t[proud][:, :, 0].ravel(), t[proud][:, :, 2].ravel()).reshape(-1, 3)
     centre = sh.contains_xy(area, *t[proud].mean(1)[:, ::2].T)
     keep, new = np.ones(len(pos), bool), []
-    for i in proud[(level | edge) & (centre | corners.any(1)) & (corners.all(1) | edge)]:
-        keep[3 * i:3 * i + 3] = False
-    for i in proud[level & corners.any(1) & ~corners.all(1)]:  # a top across the rim: what lies outside stays
-        keep[3 * i:3 * i + 3] = False
-        flat = t[i][:, ::2].astype(float)
-        base = np.column_stack((flat, np.ones(3)))
-        if abs(np.linalg.det(base)) < 1e-6:
-            continue
-        for p in sh.get_parts(sh.Polygon(flat).difference(area)):
+    remove = proud[(level & corners.any(1)) | (edge & (centre | corners.any(1)))]
+    keep[:3*n].reshape(-1,3)[remove] = False
+    # Keep every part meeting the actual rim triangles, even across a chunk edge.
+    rim = proud[level & corners.any(1) & ~corners.all(1)]
+    if len(rim):
+        flat = t[rim][:,:,::2].astype(float)
+        base = np.concatenate((flat,np.ones((len(rim),3,1))),axis=2)
+        det = np.linalg.det(base)
+        valid = np.flatnonzero(abs(det)>=1e-6)
+        tree = getattr(w,"paving_parts",None)
+        if tree is not None:
+            xy = flat.reshape(-1,2)
+            ids = tree.query(sh.box(*xy.min(0),*xy.max(0)))
+            area = sh.multipolygons(tree.geometries[np.sort(ids)])
+        polys, sources = sh.get_parts(sh.difference(sh.polygons(flat[valid]),area),return_index=True)
+        for p,j in zip(sh.orient_polygons(polys),valid[sources]):
             if p.geom_type != "Polygon" or p.area < 1e-4:
                 continue
-            q = np.asarray(sh.orient_polygons(p).exterior.coords)[:-1]
+            i = rim[j]
+            q = np.asarray(p.exterior.coords)[:-1]
             k = mapbox_earcut.triangulate_float64(q, np.array([len(q)], np.uint32)).reshape(-1, 3)
-            if np.linalg.det(base) * np.linalg.det(np.column_stack((q[k[0]], np.ones(3)))) < 0:
+            if det[j] * np.linalg.det(np.column_stack((q[k[0]], np.ones(3)))) < 0:
                 k = k[:, ::-1]
-            f = np.column_stack((q[k.ravel()], np.ones(k.size))) @ np.linalg.inv(base)
+            f = np.column_stack((q[k.ravel()], np.ones(k.size))) @ np.linalg.inv(base[j])
             new.append((f @ t[i], f @ uv[3 * i:3 * i + 3], np.repeat(col[3 * i:3 * i + 1], k.size, 0)))
     out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate((pos, uv, col)))
     if tufts is not None:
-        ok = ~sh.contains_xy(sh.union_all([area, *getattr(w, "open_ground", ())]), tufts[0][:, 0], tufts[0][:, 2])
+        exclusion = getattr(w,"tuft_exclusion",None)
+        if exclusion is None:
+            exclusion = sh.union_all([w.paved, *getattr(w,"open_ground",())])
+        ok = ~sh.contains_xy(exclusion, tufts[0][:, 0], tufts[0][:, 2])
         tufts = tuple(a[ok] for a in tufts) if ok.any() else None
     return out, tufts

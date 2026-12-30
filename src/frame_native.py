@@ -1,6 +1,6 @@
 """Optional compiled frame loops. The Python paths remain available for other ABIs and comparison.
 
-The extension holds compiled copies of functions from render.py, night.py, actors.py and trafficproc.py. _frame.json (written by
+The extension holds compiled copies of selected simulation, visibility, motion and rendering functions. _frame.json (written by
 tools/build_frame.py) records what it was built from. A copy that no longer matches its source is not used, and one that fails
 while the game runs is swapped back for the Python function: both only cost speed."""
 import hashlib
@@ -76,7 +76,7 @@ def bind_graphics(rl):
 _installed = []                                         # (owner, compiled function, Python function)
 
 
-def install(module, cls=None):
+def install(module, *classes):
     """Put the compiled functions of `module` (methods of `cls`) in place, unless their source changed since the build."""
     key = module.__name__.rpartition(".")[2]
     if not kernels or key not in kernels.FUNCTIONS:
@@ -84,7 +84,7 @@ def install(module, cls=None):
     funcs = manifest.get("functions", {}).get(key, {})
     pairs, stale = [], []
     for name in funcs or kernels.FUNCTIONS[key]:
-        owner = cls if cls is not None and name in vars(cls) else module
+        owner = next((cls for cls in classes if name in vars(cls)),module)
         python = vars(owner).get(name)
         if not FROZEN and (python is None or digest(inspect.getsource(python)) != funcs.get(name)):
             stale.append(name)

@@ -62,6 +62,9 @@ def free_model(model):
         if model.meshCount:
             vao = model.meshes[0].vaoId
             SHADOW_PROXY.pop(vao, None)
+            owner = CLUSTER_OWNER.pop(vao,None)
+            if owner is not None:
+                owner.forget(vao)
             from renderer_v2.motion import LIVE, TOPOLOGY
             LIVE.pop(vao, None)
             TOPOLOGY.pop(vao, None)
@@ -3079,6 +3082,7 @@ def attach_proxy(m, key, pos, proxy=None):
 # ------------------------------------------------------------------ low-poly shadow proxies: the projected car shadow draws ~1.3K instead of ~4.4K triangles
 # One proxy per car kind (colour and dents don't change the silhouette enough to matter), built once (~7 ms) and kept for the session.
 PROXY_ON = os.environ.get("SK242_SHADOW_PROXY") != "0"
+CLUSTER_OWNER = {}               # static VAO -> owner of its GPU visibility tree
 SHADOW_PROXY = {}                # car model's VAO id -> its proxy model (render._proj_shadow looks it up)
 _PROXY_BY_KIND = {}
 

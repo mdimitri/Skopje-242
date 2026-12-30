@@ -40,7 +40,8 @@ class MallWalk(unittest.TestCase):
         self.pois = poi.Pois([(5, 0, "shop", "old"), (90, 30, "shop", "outside")])
         self.sales = []
         self.pois.served = self.sales.append
-        self.gtc = SimpleNamespace(enabled=True, update=lambda sim,dt: None, in_hall=lambda x,z: x< -100)
+        self.gtc = SimpleNamespace(enabled=True, box=(-256,-100,-64,64), update=lambda sim,dt: None,
+                                   in_hall=lambda x,z: -256<x< -100 and -64<z<64)
         self.wk = SimpleNamespace(x=5., y=0., az=0., health=100, roof=None)
         self.sim = SimpleNamespace(mode="foot", client=False, walker=self.wk, clock=SimpleNamespace(hour=14.),
                                    peds=SimpleNamespace(list=[]), focus=lambda: (self.wk.x, self.wk.y), ev=lambda *a, **k: None)
@@ -147,6 +148,15 @@ class MallWalk(unittest.TestCase):
         self.assertEqual(self.sim.stats["poi"], 1)
         self.assertFalse(self.wk.hidden)
         self.assertIsNone(self.pois.state)
+
+    def test_index_matches_halls_on_cell_edges_and_holes(self):
+        malls = mallwalk.load(self.world, self.gtc, self.pois)
+        malls.halls[0].rooms[0].append([[-2,-2],[2,-2],[2,2],[-2,2]])
+        self.assertFalse(malls.in_hall(0,0))
+        for x in (-257,-256,-255,-192,-100,-64,-25,-2,0,2,3,25,175,192,224,225,250):
+            for z in (-65,-64,-63,-25,-1,0,1,25,63,64,65):
+                expected = self.gtc.in_hall(x,z) or any(h.in_hall(x,z) for h in malls.halls)
+                self.assertEqual(malls.in_hall(x,z), expected, (x,z))
 
     def test_visitors_counters_and_exit(self):
         malls = mallwalk.load(self.world, self.gtc, self.pois)

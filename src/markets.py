@@ -1,5 +1,7 @@
 """Market counter collision and daytime pedestrian poses for installed Ultra rows."""
 import math
+import sys
+from frame_native import install
 from texts import TXT
 import vehicles
 import marketmoves
@@ -160,7 +162,7 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                              ("aisle",row,0,slot)))
                 shadows.append((xx,zz,a+h,.14,.24,60,gy,1.75))
         produce = not types or types[row] not in ("flowers","carsija")
-        for side in ((1,) if small else (-1,1)):
+        for side in range(1 if small else -1,2,2):
             v = .54 if small else side*2.08
             for i in range(n):
                 u = (2*i+1-n)*1.3
@@ -250,3 +252,6 @@ def avoid_people(sim):
                     avoid(u+du,v-side*offset)
     if initial != (p.x,p.y):
         p.push_out(sim.w)
+
+
+install(sys.modules[__name__])

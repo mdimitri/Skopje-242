@@ -26,6 +26,11 @@ def check_stream_wait():
     world._oneway_grid = {(0,0): [(0.,0.,12.,0.,2.)]}
     assert not world._between_carriageways(6.,0.)
     from bake import Streamer
+    from renderer_v2.streaming import prioritize
+    order = [(0,0),(0,1),(-1,0),(1,0)]
+    fronts = {(1,0):[(1,0,150,20)], (-1,0):[(-2,-5,2,5)]}
+    assert prioritize(order,fronts,1.,2.) == [(-1,0),(1,0),(0,0),(0,1)]
+    assert prioritize(order,fronts,0.,80.) == order
     key = (1,2)
     st = Streamer.__new__(Streamer)
     st.world = SimpleNamespace(chunk=120, chunks={key: {"m": {17:(0,3)}}})
@@ -38,7 +43,7 @@ def check_stream_wait():
     st.building_stream = None
     st.eye_height = 15.
     assert st._tree_want(key, False) == 4
-    st._part = {}
+    st._part, st.meshes = {}, {}
     st.terrain = None
     # A previous frame started a read. No deadline on this call must
     # not allow it to consume the material before the worker is done.
@@ -69,10 +74,17 @@ def check_capture_spans():
     pages.maps["tower"] = np.frombuffer(b"".join(a.tobytes() for a in source),np.uint8)
     off = pages.add((0,12), [(3,6)], [("bin","tower",0,12,(1.,2.,3.)), ("mem",source)])
     spans = [(0,6), (6,6), (12,12), (24,12)]
+    original = pos.copy()
     got = [pages.capture(off,start,n) for start,n in spans]
     assert not pages.lru
     spans.append((12,24))
     got.append(pages.capture(off,12,24))
+    np.testing.assert_array_equal(pos,original)
+    loaded = pages.get(off)
+    np.testing.assert_array_equal(loaded[0][3:9],0.)
+    np.testing.assert_array_equal(loaded[0][12:24],original+np.array((1.,2.,3.),np.float32))
+    np.testing.assert_array_equal(loaded[1],np.tile(uv,(3,1)))
+    np.testing.assert_array_equal(loaded[2],np.tile(col,(3,1)))
     for (start,n), result in zip(spans,got):
         for a,b in zip(result,pages.get(off)):
             np.testing.assert_array_equal(a,b[start:start+n])

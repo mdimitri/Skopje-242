@@ -1,0 +1,24 @@
+#version 330
+#extension GL_ARB_compute_shader : require
+#extension GL_ARB_shader_storage_buffer_object : require
+#extension GL_ARB_shading_language_420pack : require
+// One conservative occluder per 16x16 tile. Clear pixels leave a hole open.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D opaque;
+layout(std430,binding=2) writeonly buffer DepthTiles { float tiles[]; };
+shared float farthest[64];
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy)*2;
+    float z=1.;
+    if(all(lessThan(p+1,textureSize(opaque,0)))){
+        z=max(max(texelFetch(opaque,p,0).r,texelFetch(opaque,p+ivec2(1,0),0).r),
+              max(texelFetch(opaque,p+ivec2(0,1),0).r,texelFetch(opaque,p+1,0).r));
+    }
+    uint i=gl_LocalInvocationIndex;
+    farthest[i]=z;
+    for(uint s=32u;s>0u;s>>=1u){
+        barrier();
+        if(i<s) farthest[i]=max(farthest[i],farthest[i+s]);
+    }
+    if(i==0u) tiles[gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x]=farthest[0];
+}

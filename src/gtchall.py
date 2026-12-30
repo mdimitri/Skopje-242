@@ -7,6 +7,9 @@ import json
 import math
 import os
 import random
+import sys
+
+from frame_native import install
 
 import birds
 import poi
@@ -72,7 +75,12 @@ def _in(x, z, poly):
     """Inside an outline with holes."""
     hit = False
     for ring in poly:
-        for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+        if not ring:
+            continue
+        bx, bz = ring[0]
+        for j in range(1,len(ring)+1):
+            ax, az = bx, bz
+            bx, bz = ring[j if j < len(ring) else 0]
             if (az > z) != (bz > z) and x < ax + (z - az) / (bz - az) * (bx - ax):
                 hit = not hit
     return hit
@@ -433,3 +441,6 @@ class Hall:
                     home = min(self.perches, key=lambda q: math.dist(q[:2], (b.x, b.y)) + 9 * abs(q[2] - b.gy))
                     b.h = math.atan2(home[1] - b.y, home[0] - b.x) if math.dist(home[:2], (b.x, b.y)) > 1.5 else rng.uniform(0, math.tau)
                     b.state, b.t = "walk", rng.uniform(.6, 1.6)
+
+
+install(sys.modules[__name__], Hall)

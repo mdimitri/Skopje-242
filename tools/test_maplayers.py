@@ -136,6 +136,13 @@ def test_minimap():
     assert icons() == [ml.ICONS["pistol"]]
     sim.pickups[0][3] = False
     assert not icons()
+    sim.pickups.append([40, 0, "pistol", True])
+    assert icons() == [ml.ICONS["pistol"]]
+    sim.pickups.pop()
+    sim.pickups.append([500, 0, "pistol", True])
+    assert not icons()
+    sim.pickups = [[0, 0, "pistol", True]]
+    assert icons() == [ml.ICONS["pistol"]]
     layers.focus = None
     to = lambda x, y: (x, y)
     pts = [("shop", 13, 13, ""), ("shop", 100, 100, ""), ("shop", 195, 100, "")]

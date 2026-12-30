@@ -339,7 +339,7 @@ class Atlas:
         world = owner.world
         ground = world.ground_y(x, z)
         flight = getattr(renderer, "view_far", 0) > 1200
-        version = owner.st.mesh_loaded
+        version = getattr(owner.st,'shadow_revision',owner.st.mesh_loaded)
         # The outer tile is independent of mesh residency. Keep its silhouette through evictions.
         for i, (radius, step, drift) in enumerate(RINGS):
             if i == 2 and flight:
@@ -446,7 +446,9 @@ class Atlas:
                 self.copy(owner,tile,False,beam=i)
             if moving:
                 draw_tile(owner,tile,view,proj,(),moving,clear=False)
-            self.beams[i] = (signature,True,bool(moving),frame)
+            # Compare motion with the pose that produced the depth, including
+            # accumulated sub-threshold movement over successive frames.
+            self.beams[i] = (signature if not cached and dirty else previous,True,bool(moving),frame)
 
     def local(self, owner, renderer, x, z, version):
         # Retain physical slots within each resolution band as the list reorders.

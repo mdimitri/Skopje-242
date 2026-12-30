@@ -1,0 +1,52 @@
+#version 430
+// A parent covers 4096 faces. An intersecting parent splits into 32 leaves.
+// Coalesce visible neighbours in source order without a CPU visibility readback.
+layout(local_size_x=32) in;
+struct Range { vec4 lo; vec4 hi; };
+layout(std430,binding=0) readonly buffer Nodes { Range nodes[]; };
+layout(std430,binding=1) writeonly buffer Draws { uvec4 draws[]; };
+uniform mat4 vp;
+shared int parent;
+shared uint mask;
+
+int classify(Range r){
+    vec4 c = vp * vec4((r.lo.xyz + r.hi.xyz)*.5,1.);
+    vec3 e = (r.hi.xyz-r.lo.xyz)*.5 + vec3(.05);
+    mat4 t = transpose(vp);
+    int inside = 1;
+    for(int k=0;k<3;++k){
+        float a = dot(abs(t[3].xyz+t[k].xyz),e);
+        float b = dot(abs(t[3].xyz-t[k].xyz),e);
+        if(c.w+c[k] < -a || c.w-c[k] < -b) return -1;
+        if(c.w+c[k] < a || c.w-c[k] < b) inside=0;
+    }
+    return inside;
+}
+
+void main(){
+    uint lane=gl_LocalInvocationID.x, i=gl_GlobalInvocationID.x;
+    uint root=gl_WorkGroupID.x*33u;
+    if(lane==0u){
+        parent=classify(nodes[root]);
+        mask=0u;
+    }
+    barrier();
+    if(parent==0){
+        Range leaf=nodes[root+1u+lane];
+        if(leaf.hi.w>0. && classify(leaf)>=0)
+            atomicOr(mask,1u<<lane);
+    }
+    barrier();
+    uint n=0u, first=0u;
+    if(parent==1 && lane==0u){
+        n=uint(nodes[root].hi.w);
+        first=uint(nodes[root].lo.w);
+    }else if(parent==0 && ((mask & ~(mask<<1u)) & (1u<<lane))!=0u){
+        int gap=findLSB((~mask)>>lane);
+        uint last=gap<0 ? 31u : lane+uint(gap)-1u;
+        Range end=nodes[root+last+1u];
+        first=uint(nodes[root+lane+1u].lo.w);
+        n=uint(end.lo.w)+uint(end.hi.w)-first;
+    }
+    draws[i]=uvec4(n,1u,first,0u);
+}

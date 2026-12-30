@@ -53,6 +53,16 @@ def models():
     print("models:", len(riverart.THINGS), "ok")
 
 
+def scrolling():
+    course = river.Course(World())
+    for n in (136,520):
+        z,x = np.mgrid[:n,:n].astype(float) + .5 - n/2
+        for dx,dz in ((0,0),(16,0),(16,-32),(-16,16),(0,0),(700,0),(.5,0)):
+            cached = course.grid_flow(x+dx,z+dz,1.)
+            np.testing.assert_array_equal(cached,course.flow(x+dx,z+dz))
+    assert len(course.flow_grids) == 2
+
+
 def drifting():
     world = World()
     flow = river.Course(world)
@@ -96,4 +106,5 @@ def drifting():
 
 if __name__ == "__main__":
     models()
+    scrolling()
     drifting()

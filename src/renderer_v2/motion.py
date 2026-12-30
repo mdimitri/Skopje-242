@@ -1,5 +1,7 @@
 """Rigid motion and matching pose-vertex reprojection in the main view."""
 import pyray as rl
+import sys
+from frame_native import install
 import raylib as RL
 from frame_native import bind_graphics
 
@@ -126,3 +128,6 @@ class Motion:
                 rl.rl_disable_vertex_buffer()
                 rl.rl_disable_vertex_attribute(7)
                 rl.rl_disable_vertex_array()
+
+
+install(sys.modules[__name__], Motion)

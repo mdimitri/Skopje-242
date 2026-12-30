@@ -135,9 +135,12 @@ class HeroLive:
                 grip = gr + (grip - gr) * s
         self.shown = pos, nrm, rgba, uv, grip
         drawn = pos
-        if tier > 1:                           # eyes and mouth, on top of whatever the body is doing
+        look = renderer._look.get(arch)
+        if tier > 1 and look and (look[0] or look[2]):
+            # Each upload starts from the neutral face. No fit is needed
+            # when neither gaze nor jaw motion modifies those vertices.
             face = heromesh.LiveFace(own, tone, frame, tier, pos)
-            moved = face.corners(renderer._look.get(arch) or (0., None, 0.))
+            moved = face.corners(look)
             if moved is not None:
                 drawn = pos.copy()
                 drawn[face.start:face.start + len(moved)] = moved

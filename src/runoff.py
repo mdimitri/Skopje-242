@@ -137,7 +137,10 @@ def place(w, centre):
     if _texture is None:
         return
     n, h = int(w.chunk), SIDE // 2
-    todo = [k for k in _fields if -h <= k[0] - centre[0] < h and -h <= k[1] - centre[1] < h
+    # Prep workers can finish while this frame checks texture slots. Use
+    # one snapshot for both upload selection and eviction.
+    keys = tuple(_fields)
+    todo = [k for k in keys if -h <= k[0] - centre[0] < h and -h <= k[1] - centre[1] < h
             and _slots.get((k[0] % SIDE, k[1] % SIDE)) != k]
     if todo:
         key = min(todo, key=lambda k: max(abs(k[0] - centre[0]), abs(k[1] - centre[1])))
@@ -145,8 +148,9 @@ def place(w, centre):
         rl.update_texture_rec(_texture, rl.Rectangle(slot[0] * n, slot[1] * n, n, n),
                               rl.ffi.cast("void *", rl.ffi.from_buffer(_fields[key])))
         _slots[slot] = key
-    for key in [k for k in list(_fields) if max(abs(k[0] - centre[0]), abs(k[1] - centre[1])) > 40]:
-        _fields.pop(key, None)
+    for key in keys:
+        if max(abs(key[0] - centre[0]), abs(key[1] - centre[1])) > 40:
+            _fields.pop(key, None)
 
 
 # ------------------------------------------------------------------ roofs

@@ -192,6 +192,14 @@ class UltraFreestanding(unittest.TestCase):
             self.assertEqual(world.buildings[0]["ring"], [ring[0], (3., 0.), (4., 3.), (6., 3.), (7., 0.), *ring[1:]])
             self.assertIn(0, world.porches)
 
+    def test_enclosing_porch_does_not_add_a_second_wall(self):
+        ring = [(0.,0.),(10.,0.),(10.,8.),(0.,8.)]
+        w = World.__new__(World)
+        w.buildings, w.cg, w.gates = [{"ring":list(ring)}],16.,{}
+        ultrabld._open_porch(w,0,[(-1.,-1.),(11.,-1.),(11.,9.),(-1.,9.)])
+        self.assertEqual(w.buildings[0]["ring"],ring)
+        self.assertEqual(w.open_shells,{0})
+
     def test_water_under_a_moored_ship(self):
         """The quay cuts spare the ground under a mapped building; a ship moored there floats on the river's own level."""
         w = World.__new__(World)

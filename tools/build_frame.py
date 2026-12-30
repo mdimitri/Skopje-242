@@ -80,49 +80,80 @@ class ModuleNames(ast.NodeTransformer):
 
 
 def compile_methods(module, cls, methods, globals_, helpers=None):
-    ref = module + "_module"
     text = (src / (module+".py")).read_text(encoding="utf-8")
+    module = Path(module).name
+    ref = module + "_module"
     tree = ast.parse(text)
     scopes = {c.get_name(): c for c in symtable.symtable(text, module, "exec").get_children()}
-    scopes.update({c.get_name(): c for c in scopes[cls].get_children() if c.get_name() in methods})
-    owner = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls)
+    owners = {}
+    groups = []
+    for name in (cls,) if isinstance(cls,str) else cls:
+        owner = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
+        for c in scopes[name].get_children():
+            if c.get_name() in methods:
+                owners[c.get_name()] = name
+                scopes[c.get_name()] = c
+        groups.append((owner.body,methods))
     result = f"\ncdef object {ref}\n"
     helpers = helpers or {}
+    # Leave variables captured by a generator or nested function boxed.
+    # Cython warns about uninitialized reads when assigning C types to them.
     known = {*globals_.split(), *methods, *helpers, *dir(builtins), "math"}
     missing = set().union(*(used_globals(scopes[name]) for name in (*methods, *helpers))) - known
     if missing:
         raise SystemExit(f"{module}.py: add {' '.join(sorted(missing))} to the globals passed to compile_methods")
-    for nodes, selected in ((owner.body, methods), (tree.body, helpers)):
+    for nodes, selected in groups + [(tree.body,helpers)]:
         for f in nodes:
             if isinstance(f, ast.FunctionDef) and f.name in selected:
                 stamp(module, text, f)
                 fields = ", ".join(f"{key}=cython.double" for key in selected[f.name].split())
                 if fields:
                     result += f"@cython.locals({fields})\n"
+                if selected is methods:
+                    f.name = module+"_"+f.name
                 result += ast.unparse(ModuleNames(ref, globals_).visit(f)) + "\n"
     result += f"def install_{module}(module):\n    global {ref}\n    {ref} = module\n"
     for name in methods:
-        result += f"    module.{cls}.{name} = {name}\n"
+        result += f"    module.{owners[name]}.{name} = {module}_{name}\n"
     for name in helpers:
         result += f"    module.{name} = {name}\n"
     return result
 
 
-code += compile_methods("trafficproc", "TrafficProc", {"step": ""},
+code += compile_methods("trafficproc", "TrafficProc", {"step": "dt fx fy frame_dt", "peds_post": "fx fy d2"},
                         "DISPATCH_MIN_S MAX_CATCHUP PEDS_ON REPLY_TIMEOUT _SETTERS _assign1 _set _state "
-                        "actors np pickle shards time _glide _reckon _settle")
+                        "actors np pickle shards time _glide _reckon _settle PED_BACK2 PED_OUT2")
 code += "".join(f"    module.{name} = {name}\n" for name in types)
 code += compile_methods("actors", "Peds",
-                        {"update":"dt fx fy dt0", "_build_crowd_grid":"fx fy", "_crowd_steer":"ux uy"},
+                        {"update":"dt fx fy dt0 px_ py_ d2_", "_build_crowd_grid":"fx fy",
+                         "_crowd_steer":"ux uy rp sx sy px py pvx pvy rx ry d2 rvx rvy rv2 t_cpa mx my md2 min_sep md w_u side_sign nx ny nl",
+                         "_step_walk":"dt prog_t round_r wx wy dx dy distance vv move ux uy nx ny th",
+                         "_separate":"dt fx fy k ra rb ex ey d2 r d push wa nx ny ax2 ay2 bx2 by2 ov vn"},
                         "Car HERO LOD_FAR2 LOD_NEAR2 TXT Traffic _CELL _PED_R _cells_flat _near_flat "
                         "begin_frame bible_lines bump_lines clear_secs convo crosses_wall lines peds_lines "
-                        "push_from_box talk vehicles")
+                        "push_from_box talk vehicles _PED_R_LEN _PED_R_TAB over_budget")
+code += compile_methods("world", "World",
+                        {"th":"x y st fx fy tx ty a b", "ground_y":"", "_ground_y_uncached":"x y st dx dy fx fy mx my tx ty gi gin a b t inv_cell",
+                         "_road_surface_height":"x y", "pedestrian_ground":"x y",
+                         "_between_carriageways":"x y ax ay dx dy half l2 t px py d l g ux uy vx vy g2 ux2 uy2 vx2 vy2"},
+                        "_GROUND_MISS zlib")
+code += compile_methods("gtchall", "Hall", {"in_hall":"x z x0 x1 z0 z1"}, "",
+                        {"_in":"x z ax az bx bz"})
+code += compile_methods("maplayers", "Layers", {"clusters":""}, "defaultdict")
+
+code += compile_methods("markets", (), {}, "marketmoves", {
+    "stall":"hour t phase density step", "approach":"step u",
+    "crowd":"hour t u v cx cz turn h", "browsers":"t hour width length speed walk phase u turn angle"})
+code += compile_methods("renderer_v2/motion","Motion",{"draw":""},"LIVE TOPOLOGY rl RL driver")
 code += compile_methods("night", "Night", lighting,
                         "clock _col rl vehicles LIGHT_CARS_STREET LIGHT_CARS time FAR_LIGHT2 BEAM_MAX2 "
                         "gl3d carbody LightMap CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
-code += compile_methods("render", "Renderer",
-                        {"_actors":"", "_draw_vehicle_models":"", "_draw_ped_models":"", "_moving_part":"", "shadow_actors":"x z"},
-                        "WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
+code += compile_methods("render", ("Renderer","Frustum"),
+                        {"_actors":"rx0 ry0 rx1 ry1 fpx_ fpy_ fpz_ ffx ffy ffz frx frz fux fuy fuz fth ftv fkh fkv ffar dx_ dy_ dz_ zc_",
+                         "_draw_vehicle_models":"", "_draw_ped_models":"fpx height_px", "_moving_part":"", "shadow_actors":"x z",
+                         "_in":"x z pad", "_cached_ped":"", "ped_model":"", "_ped_visual":"", "market_tick":"",
+                         "depth":"x y z px py pz fx fy fz", "sphere":"x y z r px py pz dx dy dz zc xc yc"},
+                        "heromesh WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
                         "carmesh gl3d modelpool time vehicles weaponart character_tier "
                         "civicmoves rescueart streetreactions _tumble_mat",
                         {"_rigid_mat":"x y z h pitch roll ch sh cp sp cr sr",
@@ -137,7 +168,7 @@ if args.check:
 code += f"\nFUNCTIONS = { {module: list(names) for module, names in functions.items()} !r}\n"
 generated = out.with_suffix(".pyx")
 generated.write_text(code, encoding="utf-8")
-subprocess.run([sys.executable, "-m", "cython", "-3", generated, "-o", out], check=True)
+subprocess.run([sys.executable, "-m", "cython", "-3", "-Werror", generated, "-o", out], check=True)
 command = [sys.executable, "-m", "ziglang", "cc", "-shared", "-O3", "-ffp-contract=off", "-I", include, out]
 if windows:
     command += [python / "libs" / "python312.lib", "-target", "x86_64-windows-gnu"]

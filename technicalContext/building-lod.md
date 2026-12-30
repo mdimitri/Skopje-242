@@ -30,9 +30,13 @@ within the non-fading band. Otherwise flight can hide a landmark from the
 selector even when it still spans dozens of pixels. Check the museum from
 the southwest at 400, 700, 1100 and 1500 m with the city loaded. Verify
 membership in the actual draw queue as well as selection and residency.
-The worker gathers existing low or finer corner lookups, retaining source
-geometry if none is cooked. It includes neighbouring building spans and
-plinths. Never submit the footprint or capture for a chunk in the draw queue.
+Two workers gather existing low or finer corner lookups, retaining source
+geometry if none is cooked. The replacement includes neighbouring building spans and
+plinths. Merge runs of the same material after removing intervening props,
+preserving reverse draw order. After assigning the Ultra budget, admit
+up to four ordinary chunks whose projected buildings exceed 64 pixels
+(44 on retention). Skip ordinary chunks already in the near set. Only
+Ultra chunks can exempt a distant tile from merging. Never submit the footprint or capture for a chunk in the draw queue.
 Keep a source budget of eight million corners (192 MB of vertex attributes
 before reductions). One chunk uploads at a time. The previous representation
 stays visible until the whole replacement is ready. Spare capacity retains
@@ -47,9 +51,16 @@ parts receive infinite diameter. The `CLUSTERS` path of `submit.comp`
 culls bounds and binary searches each descending list at a nominal 0.8 px
 threshold. CPU and shader layouts must agree on 136 floats per group. A fully visible page with little potential saving
 uses a direct draw. This is a chunk cache with local cluster decisions.
-The test for visibility covers the frustum only. Neither occlusion queries
-nor individual cluster streaming are implemented. The surface error of
+When at least 65,536 clustered triangles are queued in the perspective street
+view, `last_depth.comp` takes the farthest opaque depth in each 16×16 tile
+before drawing the skyline. A cluster can be rejected only when every tile
+overlapping its expanded projected bounds hides the nearest possible point.
+Skip rejection near the eye and above 64 tiles per test. This uses the
+current frame's depth texture, with slot 2 released after the skyline.
+There is no GPU readback or individual cluster streaming. The surface error of
 the source reduction is separate from the projected part cutoff.
+
+Run tools/test_skyline_meshes.py --museum to isolate the museum, archives and court at their installed translations and compare full, box and clustered views at 400–1,500 m. The controlled fixture excludes competing chunks. Check actual flight residency separately.
 
 `gl3d.DETAIL_VS` uses projection Z from clip W in perspective to avoid
 cancellation between independent world-coordinate dot products. Bind
@@ -183,10 +194,12 @@ silhouette changes.
 
 ### Frame submission and route checks
 
-On the native path, _frame.triangle_parts welds exact float32 position bits with a hash table and unions incident triangles without the GIL. The fallback uses NumPy and SciPy. One selected skyline chunk can be prepared on the worker during the previous upload.
+On the native path, `_frame.triangle_parts` welds exact float32 position bits and unions incident triangles. `_frame.part_sizes` measures each connected part and protects lit surfaces. Both loops release the GIL. The fallback uses NumPy and SciPy. A second skyline read overlaps the first read or upload. The virtual Ultra reader translates directly into each final position buffer. On a street ring refresh, prioritize chunks whose actual Ultra bounds contain the player with 12 m padding. This handles halls that span several grid cells. On the street, four workers can prepare at most four chunks while ground baking continues. A delayed terrain future keeps its render target while independent mesh uploads use spare time. Runoff placement uses a snapshot of ready tile keys because workers publish results while the render thread scans texture slots. Admit close upgrades and new chunks in the same distance order. Cancel an unfinished upgrade if the player reverses out of range. When promoting a lite chunk, keep its unchanged shells and matching material 17 tier. Transfer them to the new mesh set only when the replacement is complete. A broken prop forces a fresh read. Before starting those workers, `paving.prepare_clear` indexes the installed plaza polygons and prepares the shared vegetation exclusion mask. `paving.clear` clips a batch of rim triangles against the polygons touching their combined bounds, preserving winding and attribute interpolation. Only the context thread uploads or retires meshes.
 
-After the shared yard index is ready, two terrain workers look ahead up to four ground maps. Yardground._grid_noise computes the same value-noise lattice once per chunk and interpolates horizontally before expanding rows. Ground baking groups consecutive stages in a single render pass until reaching the frame deadline or waiting for terrain data. It closes the pass before yielding. The V2 resident path draws nearby opaque meshes before distant replacements and tree cards. FarView caches replacement ranges until the child plan, near ownership or replacement set changes. City.draw keeps independent GPU input buffers for the main camera and auxiliary shader programs. Reflection probes share one list of roots across six faces, checking sun direction and shadow strength when starting a cube. Forest vertex rejection bounds the most face-on point of a crossed card before applying the existing fragment cutoff.
+For nearby materials 17–19 with 98,304 to 16,777,216 corners, `_frame.static_nodes` prepares 32 leaves of up to 128 consecutive triangles per parent. `hierarchy.comp` classifies each parent, submits fully visible parents as one range and merges consecutive visible children of partial parents. This preserves triangle order within the chosen mesh. Tier changes still use the complementary sweep. Smaller and unsupported meshes draw directly. `gl3d.free_model` removes the hierarchy before a VAO name can be reused. Run `tools/test_cluster_tree.py` on Windows to compare real command buffers and framebuffers with direct rendering, including narrow occluder openings and the last partial group.
 
-Market counters use modelpool jobs. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only.
+After the shared yard index is ready, two terrain workers look ahead up to four ground maps. Yardground._grid_noise computes the same value-noise lattice once per chunk and interpolates horizontally before expanding rows. Ground baking groups consecutive stages in a single render pass until reaching the frame deadline or waiting for terrain data. It closes the pass before yielding. The V2 resident path draws nearby opaque meshes before distant replacements and tree cards. Static sun and local light caches use the streamer's spatial shadow revision log, including tree and building replacements and evictions. Headlight reuse compares with the pose that last drew the static depth. FarView caches replacement ranges until the child plan, near ownership or replacement set changes. City.draw keeps independent GPU input buffers for the main camera and auxiliary shader programs. Reflection probes share one list of roots across six faces, checking sun direction and shadow strength when starting a cube. Forest vertex rejection bounds the most face-on point of a crossed card before applying the existing fragment cutoff.
 
-Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4` for the six daytime stress routes. Check segment kmh and GTC inside_frames as well as frame times. The benchmark uses scripted controls with fixed simulation steps. Wall-time windows cover different distances at different frame rates. GPU timestamp spans include submission gaps and cannot be summed with CPU spans to estimate latency.
+Market counters use modelpool jobs. The renderer caches each row’s stall positions, ground heights and heading once per world, keeping produce and shoppers on the same board. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only.
+
+Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4` for the six daytime stress routes. Use `--lean` in place of `--gpu` to omit pass wrappers, hardware polling and draw counters. The instrumented benchmark keeps one NVIDIA sampler process for the capture. The selected, resident, near and drawn counts can overlap since the street owns nearby meshes. Inspect logs for errors in that mode. With `--shots PREFIX`, each route captures PNGs at 60% and 90% of the settling window. Image export runs after the measurement window so PNG encoding cannot delay the arrival of the next chunk. Compare pending_at_player with owners_at_player for the padded Ultra footprints on the profiled route. An indoor simulation flag alone does not establish that the hall is drawn. Check segment kmh and GTC inside_frames as well as frame times. The benchmark uses scripted controls with fixed simulation steps. Wall-time windows cover different distances at different frame rates. GPU timestamp spans include submission gaps and cannot be summed with CPU spans to estimate latency.

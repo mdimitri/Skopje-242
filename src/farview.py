@@ -214,7 +214,7 @@ class FarView:
             from renderer_v2.skyline_meshes import SkylineMeshes
             self.captures = Captures(world, textures)
             self.skyline = SkylineMeshes(world, textures)
-            for x,z in self.skyline.sites:
+            for x,z in self.skyline.ultra:
                 self._ultra_tiles.add(("T",x//TILE,z//TILE))
 
     def prepare(self, pos, fr, far, near=(), fade_width=FADE):

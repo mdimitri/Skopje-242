@@ -6,6 +6,7 @@ only uploads the finished arrays (well under a millisecond).  Until a model is r
 fallback (the plain-paint car, the person's base pose) exactly as it did when the per-frame build budget ran out.
 
 SK242_MODELPOOL=0 turns it off (everything is built in the frame again, as before)."""
+from collections import deque
 import os
 import sys
 
@@ -162,6 +163,7 @@ class Builder:
 
     def __init__(self, limit=96):
         self.jobs = {}
+        self.completed = deque()
         self.limit = limit
         self.failed = set()
 
@@ -172,7 +174,8 @@ class Builder:
         if _EX is None or len(self.jobs) >= self.limit or key in self.failed:
             return False
         try:
-            self.jobs[key] = _EX.submit(_job, spec)
+            job = self.jobs[key] = _EX.submit(_job, spec)
+            job.add_done_callback(lambda _, q=self.completed: q.append(key))
         except Exception:  # noqa: BLE001 - pool broken: build in the frame from now on
             stop()
             return False
@@ -180,11 +183,14 @@ class Builder:
 
     def ready(self):
         out = []
-        for key, f in list(self.jobs.items()):
-            if f.done():
-                del self.jobs[key]
-                try:
-                    out.append((key, f.result()))
-                except Exception:  # noqa: BLE001
-                    self.failed.add(key)
+        # Only the main thread consumes notifications. Preserve original
+        # request order without taking a lock on every outstanding future.
+        if not self.completed:
+            return out
+        done = {self.completed.popleft() for _ in range(len(self.completed))}
+        for key in [k for k in self.jobs if k in done]:
+            try:
+                out.append((key, self.jobs.pop(key).result()))
+            except Exception:  # noqa: BLE001
+                self.failed.add(key)
         return out

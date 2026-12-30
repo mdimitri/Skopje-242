@@ -4,6 +4,7 @@ Their installed interior plans use the City Trade Centre's world-space shop and
 lane coordinates. Only GTC has moving escalators and pigeons.
 """
 import json
+import math
 import random
 
 import gtchall
@@ -122,6 +123,13 @@ class Malls:
         self.gtc, self.halls = gtc, halls
         self.gtc_light = gl3d._sun_state.get("hall", ([0.]*20, [0.]*4))
         self.original_sale = pois.served
+        # Hall footprints are immutable after the installed interiors load.
+        self.cells = {}
+        for hall in ([gtc] if gtc.enabled else []) + list(halls):
+            x0,x1,z0,z1 = hall.box
+            for i in range(math.floor(x0/64),math.floor(x1/64)+1):
+                for j in range(math.floor(z0/64),math.floor(z1/64)+1):
+                    self.cells.setdefault((i,j),[]).append(hall)
         self.counters = {}
         for hall in halls:
             if hall.shops:
@@ -138,7 +146,10 @@ class Malls:
             self.original_sale(place)
 
     def in_hall(self, x, z):
-        return (self.gtc.enabled and self.gtc.in_hall(x, z)) or any(h.in_hall(x, z) for h in self.halls)
+        for hall in self.cells.get((math.floor(x/64),math.floor(z/64)),()):
+            if hall.in_hall(x,z):
+                return True
+        return False
 
     def update(self, sim, dt):
         import gl3d

@@ -108,6 +108,16 @@ class Paving(unittest.TestCase):
         self.assertTrue((p[:, 1] == 4).any())
         normal = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])[:, 1]
         self.assertTrue((normal > 0).all())
+        # Exercise the indexed and batch paths used by the streamer. Include
+        # two unrelated islands outside this chunk and a tuft inside the plaza.
+        w.paved = paving.sh.union_all([w.paved,paving.sh.box(-200,0,-180,20),paving.sh.box(600,0,610,4)])
+        tufts = (np.array([[2,0,20],[20,0,20]],np.float32),)
+        _, filtered = paving.clear(w,(0,0),(pos,uv,col),tufts)
+        paving.prepare_clear(w)
+        actual, plants = paving.clear(w,(0,0),(pos,uv,col),tufts)
+        for a,b in zip(actual,(p,u,c)):
+            np.testing.assert_array_equal(a,b)
+        np.testing.assert_array_equal(plants[0],filtered[0])
 
 
 if __name__ == "__main__":

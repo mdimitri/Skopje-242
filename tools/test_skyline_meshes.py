@@ -55,6 +55,7 @@ def check_flight():
     scene.sites = {(4,0): ([((534.,21.,55.),48.)],1233909,[])}
     for i in range(8):
         scene.sites[(i,5)] = ([((i*120.+60.,20.,660.),50.)],1150000,[])
+    scene.ultra = set(scene.sites)
     for d in (400,700,1100,1500,1100,700,400):
         cam = rl.Camera3D(rl.Vector3(534.-.66*d,21.+.36*d,55.+.751265*d),
                           rl.Vector3(534,21,55),rl.Vector3(0,1,0),68.,0)
@@ -63,34 +64,96 @@ def check_flight():
         assert sum(scene.sites[k][1] for k in scene.selected)<=8000000
 
 
+def check_ordinary():
+    # Spans bracket an unrelated street prop. Upload the buildings as one
+    # draw, keeping the previous last-to-first order of same-material spans.
+    points = np.arange(27,dtype=np.float32).reshape(9,3)
+    arrays = points,np.zeros((9,2),np.float32),np.full((9,4),255,np.uint8)
+    key = (0,0)
+    records = [((-15.,0.,0.),(15.,25.,10.),[(0,0,3),(0,6,3)])]
+    w = SimpleNamespace(chunk=120,chunks={key:{"m":{0:(0,9)},"lod":records}},
+                        mesh_arrays=lambda *a:arrays)
+    scene = SkylineMeshes(w,{})
+    try:
+        assert key not in scene.ultra
+        eye = rl.Vector3(0,20,280)
+        fr = Frustum(rl.Camera3D(eye,rl.Vector3(),rl.Vector3(0,1,0),60.,0),1.,2000.)
+        scene.select([key],{},fr,1200.)
+        assert key in scene.selected
+        (mat,streams,nodes), = scene._read(key)
+        assert mat==0 and nodes is None
+        np.testing.assert_array_equal(streams[0],np.vstack([points[6:],points[:3]]))
+        scene.select([key],{key},fr,1200.)
+        assert not scene.selected
+    finally:
+        scene.close()
+
+
+def museum_parts():
+    # Keep the actual terrain offsets. The two rotundas are independent assets.
+    from world import World
+    live = World(str(Path(__file__).resolve().parents[1]/"data/cache/world"),navigation=False)
+    pages = live._ultra
+    stems = ("osm_229930502_", "osm_1562150984_", "osm_1562150985_")
+    parts = []
+    for ch in live.chunks.values():
+        off = ch["m"].get(17,(0,))[0]
+        if off not in pages.entries:
+            continue
+        orig,_,adds,*_ = pages.entries[off]
+        cursor = orig[1] if orig else 0
+        for item in adds:
+            if item[0]=="bin" and pages.sources[item[1]].stem.startswith(stems):
+                lo,hi = next((lo,hi) for lo,hi,spans in ch["lod"]
+                             if any(m==17 and start==cursor for m,start,n in spans))
+                parts.append((item,np.array(lo),np.array(hi)))
+            cursor += item[3] if item[0]=="bin" else len(item[1][0])
+    assert len(parts)==3, "Install the museum, archives and court before the flight comparison"
+    return parts
+
+
 def main():
     check_clusters()
     root = Path(__file__).resolve().parents[1]
-    path = next((root/"assets/buildings").glob((sys.argv[1] if len(sys.argv)>1 else "osm_1001530936*")+"/*.glb"),None)
-    if path is None:
-        print("SKIP missing installed Ultra fixture")
-        return
-    cache = Path(ultrabld.CACHE)/ultrabld._key(path)
-    meta = cache.with_suffix(".json")
-    if not meta.exists():
-        print("SKIP missing baked Ultra fixture")
-        return
-    item, = json.loads(meta.read_text(encoding="utf-8"))["items"]
-    lo, hi = np.array(item["lo"]), np.array(item["hi"])
+    flight = "--museum" in sys.argv
+    if flight:
+        parts = museum_parts()
+        label = "Museum_three_installed_meshes"
+        views = ((400,.5,0.),(700,1.3,0.),(1100,-.5,0.),(1500,.5,1.))
+    else:
+        path = next((root/"assets/buildings").glob((sys.argv[1] if len(sys.argv)>1 else "osm_1001530936*")+"/*.glb"),None)
+        if path is None:
+            print("SKIP missing installed Ultra fixture")
+            return
+        cache = Path(ultrabld.CACHE)/ultrabld._key(path)
+        meta = cache.with_suffix(".json")
+        if not meta.exists():
+            print("SKIP missing baked Ultra fixture")
+            return
+        item, = json.loads(meta.read_text(encoding="utf-8"))["items"]
+        offset,count = item["mats"]["17"]
+        entry = ("bin",str(cache.with_suffix(".bin")),offset,count,np.zeros(3))
+        parts = [(entry,np.array(item["lo"]),np.array(item["hi"]))]
+        label = path.stem
+        views = ((240,.5,0.),(380,1.3,0.),(320,-.5,1.))
+    lo,hi = np.min([p[1] for p in parts],0),np.max([p[2] for p in parts],0)
     center = (lo+hi)*.5
-    lo,hi = lo-center,hi-center
-    count = item["mats"]["17"][1]
     key = (0,0)
     world = SimpleNamespace(chunk=120)
     virtual = world._ultra = ultrabld._Virtual(world)
-    entry = ("bin",str(cache.with_suffix(".bin")),0,count,-center)
-    off = virtual.add(None,[],[entry])
+    entries,records,count = [],[],0
+    for item,lower,upper in parts:
+        entries.append((*item[:4],np.asarray(item[4])-center))
+        records.append((lower-center,upper-center,[(17,count,item[3])]))
+        count += item[3]
+    off = virtual.add(None,[],entries)
     world.mesh_arrays = lambda off,n: virtual.get(off)
-    world.chunks = {key:{"m":{17:(off,count)},"lod":[(lo,hi,[(17,0,count)])]}}
+    world.chunks = {key:{"m":{17:(off,count)},"lod":records}}
     rl.set_trace_log_level(rl.LOG_WARNING)
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(1080,1080,"Skyline detail comparison")
     check_flight()
+    check_ordinary()
     rt = rl.load_render_texture(1080,1080)
     tex = rl.Texture(rl.rl_get_texture_id_default(),1,1,1,7)
     scene = SkylineMeshes(world,{"A":tex})
@@ -108,13 +171,13 @@ def main():
                 break
             time.sleep(.005)
         assert key in captures._chunk_groups
-        for distance,angle,dark in ((240,.5,0.),(380,1.3,0.),(320,-.5,1.)):
+        for distance,angle,dark in views:
             eye = rl.Vector3(distance*math.sin(angle),distance*.15,distance*math.cos(angle))
             cam = rl.Camera3D(eye,rl.Vector3(),rl.Vector3(0,1,0),60.,0)
-            fr = Frustum(cam,1.,1200)
+            fr = Frustum(cam,1.,3000 if flight else 1200)
             rl.rl_set_clip_planes(.13,32000.)
             gl3d.weather_frame(eye,0.,0.,dark,0.,hour=22 if dark else 12)
-            scene.select([key],{},fr,710)
+            scene.select([key],{},fr,3000 if flight else 710)
             for i in range(500):
                 scene.advance()
                 if key in scene.ready:
@@ -122,7 +185,7 @@ def main():
                 time.sleep(.005)
             assert key in scene.selected and key in scene.ready, (distance,hi-lo)
             model = scene.ready[key][0]
-            print(path.stem, distance, count//3, model.meshes[0].triangleCount, "clusters",len(scene.gpu.ranges) if scene.gpu else 0)
+            print(label, distance, count//3, model.meshes[0].triangleCount, "clusters",len(scene.gpu.ranges) if scene.gpu else 0)
             def draw(mode):
                 if mode==0:
                     rl.draw_mesh(full.meshes[0],full.materials[0],scene.ident)
@@ -148,7 +211,8 @@ def main():
             errors = [np.abs(im-ref)[mask].mean() for im in (box,mid,plain)]
             print("RGB MAE box, clustered, ordinary reduced",np.round(errors,3))
             assert errors[1]<errors[0],errors
-            frames.append(np.concatenate([im[380:700,380:700] for im in images[:3]],axis=1))
+            crop = np.s_[420:660,280:800] if flight else np.s_[380:700,380:700]
+            frames.append(np.concatenate([im[crop] for im in images[:3]],axis=1))
             rl.begin_texture_mode(rt)
             rl.begin_mode_3d(cam)
             rl.rl_disable_backface_culling()
@@ -168,7 +232,7 @@ def main():
             print("ms including clear, full/box/cluster/reduced",np.round(times,3))
         out = root/"output/building_lod"
         out.mkdir(parents=True,exist_ok=True)
-        Image.fromarray(np.concatenate(frames)).save(out/(path.stem+".png"))
+        Image.fromarray(np.concatenate(frames)).save(out/(label+".png"))
         scene.select([],{},fr,710)
         assert not scene.selected
     finally:

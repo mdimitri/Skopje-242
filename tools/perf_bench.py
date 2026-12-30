@@ -40,7 +40,7 @@ ap.add_argument("--dof", type=int, default=1, help="1=DOF on (strength 1.0), 0=D
 ap.add_argument("--gpu", action="store_true", help="enable OpenGL GL_TIMESTAMP GPU pass timings")
 ap.add_argument("--prof", action="store_true", help="enable cProfile during the measured window")
 ap.add_argument("--mute", action="store_true", help="no sound system at all (default: the game mixes its sounds at volume 0)")
-ap.add_argument("--shots", default="", help="prefix to save day/dusk/night PNG screenshots")
+ap.add_argument("--shots", default="", help="prefix for day/dusk/night PNGs or two per route during settling")
 ap.add_argument("--session", action="store_true", help="gameplay session instead of the day-night sweep: 4 districts, each by day (13:00) and night (22:00); on foot the player walks, runs and fires")
 ap.add_argument("--seg", type=float, default=6.0, help="--session: measured seconds per district and time of day")
 ap.add_argument("--settle", type=float, default=4.0, help="--session: seconds left out after each jump to a new district")
@@ -48,7 +48,10 @@ ap.add_argument("--own", action="store_true", help="keep the graphics options of
 ap.add_argument("--hidden", action="store_true", help="hidden window, no focus taken")
 ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
 ap.add_argument("--routes", action="store_true", help="1080p chase stress routes with traffic, flight and walking")
+ap.add_argument("--lean", action="store_true", help="measure frame times without pass wrappers, GPU polling or draw counters")
 a = ap.parse_args()
+if a.lean and (a.gpu or a.prof):
+    ap.error("--lean cannot be mixed with profiling")
 if a.routes:
     if a.mode != "car" or a.view != "chase":
         ap.error("--routes starts in chase view by car")
@@ -195,11 +198,23 @@ def _hw_sampler():
         "--query-gpu=utilization.gpu,utilization.memory,memory.used,clocks.current.graphics,power.draw,temperature.gpu",
         "--format=csv,noheader,nounits",
     ]
-    while not _hw_stop.is_set():
-        if _hw_active.is_set():
+    # Reuse a single sampler. Launching a process for each sample can
+    # itself stall the display driver and distort the measured workload.
+    while not _hw_active.wait(.25):
+        if _hw_stop.is_set():
+            return
+    try:
+        proc = subprocess.Popen([*cmd,"--loop-ms=250","--id=0"],text=True,stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    except OSError:
+        return
+    try:
+        for line in proc.stdout:
+            if _hw_stop.is_set() or not _hw_active.is_set():
+                break
             try:
-                out = subprocess.check_output(cmd, text=True, timeout=1.5, creationflags=0x08000000).strip()
-                parts = [float(x.strip()) for x in out.splitlines()[0].split(",")]
+                parts = [float(x.strip()) for x in line.split(",")]
+                rss,read_bytes,read_ops = _mem_io(os.getpid())
                 gpu_hw_samples.append({
                     "t": time.perf_counter(),
                     "gpu_util_pct": parts[0],
@@ -208,20 +223,24 @@ def _hw_sampler():
                     "gpu_clk_mhz": parts[3],
                     "power_w": parts[4],
                     "temp_c": parts[5],
-                    "rss_mb": _mem_io(os.getpid())[0],
+                    "rss_mb": rss,
                     "workers_rss_mb": sum(_mem_io(p)[0] for p in state.get("wpids", ())),
-                    "read_mb": _mem_io(os.getpid())[1] / 1048576.0,
-                    "read_ops": _mem_io(os.getpid())[2],
+                    "read_mb": read_bytes / 1048576.0,
+                    "read_ops": read_ops,
                 })
-            except Exception:
-                pass
-        _hw_stop.wait(0.25)
+            except (OSError,ValueError,IndexError):
+                continue
+    finally:
+        proc.terminate()
+        proc.wait()
+        proc.stdout.close()
 
 
 if a.session:
     a.duration = (6 if a.routes else 8) * (a.seg + a.settle)
 _hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
-_hw_thread.start()
+if not a.lean:
+    _hw_thread.start()
 
 # ---- Frame / Span / GPU / Draw Call state ----
 frames, cur = [], {}
@@ -291,7 +310,8 @@ for mod, names in (
                 calls["instanced"] += 1
             return _f(*x)
 
-        setattr(mod, nm, wrap)
+        if not a.lean:
+            setattr(mod, nm, wrap)
 
 
 def gpu_timeline():
@@ -364,6 +384,9 @@ def _route_step(sim, i, t):
                 wk.x,wk.y,wk.az,wk.h = x,z,y,math.atan2(z1-z,x1-x)
     sim.clock.hour = 13.
     cur["seg"],cur["settle"] = i,t<a.settle
+    if a.shots and t<a.settle and t>=a.settle*.6:
+        label = SEGS[i][0].lower().replace(" ","_")
+        cur["route_shot"] = label+("_late" if t>=a.settle*.9 else "")
     if i<2:
         c = sim.car
         cur["kmh"] = c.speed*3.6
@@ -484,7 +507,8 @@ def run(self, nm, fn, *x, **kw):
             errors[nm] = errors.get(nm, 0) + 1
 
 
-M.Guard.run = run
+if not a.lean:
+    M.Guard.run = run
 
 
 # Measure individual uploads, since the renderer checks its budget between models.
@@ -503,7 +527,8 @@ def _timed_model(*args, **kwargs):
         cur.setdefault("model_upload_ms", []).append((time.perf_counter() - start) * 1000)
 
 
-gl3d.make_model = _timed_model
+if not a.lean:
+    gl3d.make_model = _timed_model
 
 
 def _sub(modname, cls, meth):
@@ -577,7 +602,8 @@ for module, cls, methods in (
     ("hud", "Hud", "draw"),
 ):
     for method in methods.split():
-        _sub(module, cls, method)
+        if not a.lean:
+            _sub(module, cls, method)
 
 import gc  # noqa: E402
 _gc_t = [0.0]
@@ -627,22 +653,24 @@ def close_window():
     return _close()
 
 
+_screens = []
+
 def _maybe_shot():
     if not a.shots or not state["measuring"]:
         return
     h = cur.get("hour", 12.0)
     targets = (("day", 13.0), ("dusk", 19.0), ("night", 23.5))
+    if a.routes:
+        targets = [(cur["route_shot"],h)] if "route_shot" in cur else []
     for label, th in targets:
         if label not in state["shots_done"] and abs(h - th) < 0.45:
             state["shots_done"].add(label)
             try:
                 img = rl.load_image_from_screen()
                 outp = f"{a.shots}_{label}.png"
-                os.makedirs(os.path.dirname(os.path.abspath(outp)), exist_ok=True)
-                rl.export_image(img, outp)
-                rl.unload_image(img)
-            except Exception:
-                pass
+                _screens.append((img,outp))
+            except Exception as exc:
+                print("[bench] capture failed",exc)
 
 
 def end_drawing():
@@ -658,6 +686,28 @@ def end_drawing():
     if renderer_ref[0] is not None:
         cur["drawn_chunks"] = renderer_ref[0].drawn_chunks
         cur["drawn_meshes"] = renderer_ref[0].drawn_meshes
+        if a.routes and state["measuring"]:
+            st = renderer_ref[0].st
+            if st.focus:
+                x,z = st.focus
+                size = st.world.chunk
+                cell = math.floor(x/size),math.floor(z/size)
+                if state.get("cell") != cell:
+                    state["cell"] = cell
+                    fronts = getattr(getattr(st.world,"_ultra",None),"fronts",{})
+                    state["nearby"] = [(k,b) for k,boxes in fronts.items() for b in boxes
+                                       if b[0]//size<=cell[0]<=b[2]//size and b[1]//size<=cell[1]<=b[3]//size]
+                here = {k for k,(x0,z0,x1,z1) in state["nearby"] if x0<=x<=x1 and z0<=z<=z1}
+                cur["owners_at_player"] = len(here)
+                cur["pending_at_player"] = sum(k not in st.meshes for k in here)
+            skyline = renderer_ref[0].farview.skyline
+            if skyline:
+                cur["skyline_selected"] = len(skyline.selected)
+                cur["skyline_resident"] = sum(k in skyline.ready for k in skyline.selected)
+                cur["skyline_near"] = sum(k in renderer_ref[0].st.meshes for k in skyline.selected)
+                cur["skyline_ordinary"] = sum(k not in skyline.ultra for k in skyline.queue)
+                cur["skyline_drawn"] = len(skyline.queue)
+                cur["skyline_faces"] = skyline.visible_faces() if skyline.gpu else 0
     if state["t"] is not None:
         cur["frame"] = (t1 - state["t"]) * 1000
         cur["calls"] = calls["draw"]
@@ -731,6 +781,15 @@ def _no_hard_exit(code=0):
 
 os._exit = _no_hard_exit
 
+# As in perf.py, scripted drives do not generate human input. Limit this
+# power request to the capture, restoring the calling thread's prior state.
+previous_power = 0
+if sys.platform == "win32":
+    import ctypes
+    execution_state = ctypes.windll.kernel32.SetThreadExecutionState
+    execution_state.argtypes = [ctypes.c_uint]
+    execution_state.restype = ctypes.c_uint
+    previous_power = execution_state(0x80000003)
 t_start = time.perf_counter()
 exit_code = 0
 try:
@@ -738,7 +797,11 @@ try:
 except SystemExit as exc:
     exit_code = exc.code or 0
 finally:
+    if previous_power:
+        execution_state(previous_power)
     _hw_stop.set()
+    if _hw_thread.is_alive():
+        _hw_thread.join(timeout=2.)
     # The measured window exits from end_drawing before main's shutdown.
     import modelpool
     modelpool.stop()
@@ -746,6 +809,16 @@ finally:
         sim_ref[0].tproc.stop()
     if prof:
         prof.disable()
+
+# Save the exact readbacks only once the measured route has finished. PNG
+# compression during settling used up hundreds of milliseconds of streaming.
+for img,outp in _screens:
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(outp)), exist_ok=True)
+        if not rl.export_image(img, outp):
+            print("[bench] export failed",outp)
+    finally:
+        rl.unload_image(img)
 
 if not frames:
     raise SystemExit(f"[bench] no measured frames (exit={exit_code})")
@@ -857,6 +930,7 @@ one_pct_low_ms = statistics.mean(q[-one_pct_count:])
 
 out = {
     "tag": a.tag,
+    "lean": a.lean,
     "view": a.view,
     "mode": a.mode,
     "res_req": [rw, rh],
@@ -918,7 +992,7 @@ out = {
     "gpu_error": gpu_error,
     "gpu_hw": hw_summary,
     "gpu_hw_samples": gpu_hw_samples,
-    "errors": errors,
+    "errors": None if a.lean else errors,
     "samples": frames,
 }
 

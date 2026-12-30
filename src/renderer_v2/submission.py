@@ -36,7 +36,7 @@ def compile_kernel(forest=False, name="submit.comp", clusters=False):
 
 
 class City:
-    def _init_kernel(self,forest=False,clusters=False):
+    def _init_kernel(self,forest=False,clusters=False,hierarchy=False):
         count = I()
         gl("glGetIntegerv", None, U, P)(0x821D, c.byref(count))
         extension = gl("glGetStringi", c.c_char_p, U, U)
@@ -53,8 +53,15 @@ class City:
         self.bind = gl("glBindBuffer", None, U, U)
         self.base = gl("glBindBufferBase", None, U, U, U)
         self.subdata = gl("glBufferSubData", None, U, Z, Z, P)
+        import raylib as RL
+        from frame_native import bind_graphics
+        driver = bind_graphics(RL)
+        self._indirect = getattr(driver,"indirect",None)
+        if self._indirect:
+            driver.bind_indirect(self)
         self.clusters = clusters
-        self.program = compile_kernel(forest,clusters=clusters)
+        self.hierarchy = hierarchy
+        self.program = compile_kernel(name="hierarchy.comp") if hierarchy else compile_kernel(forest,clusters=clusters)
         self.vp = rl.rl_get_location_uniform(self.program, "vp")
         self.count = rl.rl_get_location_uniform(self.program, "count")
         self._cnt_buf = rl.ffi.new("int *")
@@ -140,15 +147,19 @@ class City:
         self.run(len(indices),vp,material)
 
     def run(self,count,vp,material,handle=None):
+        if self._indirect:
+            self._indirect(self,count,vp,material,handle or self.input)
+            return
         self.base(SSBO,0,handle or self.input)
         self.base(SSBO,1,self.output)
         rl.rl_enable_shader(self.program)
         rl.rl_set_uniform_matrix(self.vp,vp)
         if self.clusters:
             rl.rl_set_uniform(self.focal,self.pixels,rl.SHADER_UNIFORM_FLOAT,1)
-        self._cnt_buf[0] = count
-        rl.rl_set_uniform(self.count,self._cnt_buf,rl.SHADER_UNIFORM_INT,1)
-        self.dispatch((count+63)//64,1,1)
+        if not self.hierarchy:
+            self._cnt_buf[0] = count
+            rl.rl_set_uniform(self.count,self._cnt_buf,rl.SHADER_UNIFORM_INT,1)
+        self.dispatch(count//32 if self.hierarchy else (count+63)//64,1,1)
         self.barrier(0x2040)
         self.base(SSBO,0,0)
         self.base(SSBO,1,0)
@@ -159,7 +170,7 @@ class City:
         if loc>=0:
             rl.rl_set_uniform(loc,self._white_buf,rl.SHADER_UNIFORM_VEC4,1)
         units = (0,3)
-        if self.clusters:
+        if self.clusters or self.hierarchy:
             rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_PROJECTION],rl.rl_get_matrix_projection())
             units = (0,1,3,4,5,6,10)
             loc = sh.locs[rl.SHADER_LOC_COLOR_SPECULAR]

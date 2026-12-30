@@ -26,6 +26,88 @@ class FrameCaches(unittest.TestCase):
                 np.testing.assert_array_equal(yardground.noise(xx,zz,size,i),
                                               yardground._grid_noise(xs,zs,size,i))
 
+    def test_model_completion_order(self):
+        from concurrent.futures import Future
+        import modelpool
+        futures = [Future() for _ in range(3)]
+        with patch.object(modelpool, "_EX", NS(submit=Mock(side_effect=futures))):
+            mb = modelpool.Builder()
+            for key in range(3):
+                self.assertTrue(mb.want(key,None))
+            self.assertEqual(mb.ready(),[])
+            futures[2].set_result(30)
+            futures[0].set_result(10)
+            self.assertEqual(mb.ready(),[(0,10),(2,30)])
+            futures[1].set_exception(ValueError())
+            self.assertEqual(mb.ready(),[])
+            self.assertEqual(mb.failed,{1})
+            self.assertFalse(mb.jobs)
+
+    def test_ground_worker_does_not_block_prepared_geometry(self):
+        import bake
+        w = NS(chunk=128,margin=1,chunks={0:{"m":{}},1:{"m":{}}})
+        with patch.object(bake.paving, "prepare_clear"):
+            st = bake.Streamer(w,{})
+        st._baking = (0,)
+        with patch.object(bake.roadwear, "place"), patch.object(bake.runoff, "place"), \
+                patch.object(st, "_bake", return_value=False) as draw_ground:
+            st.update([0,1],True,50.)
+        draw_ground.assert_called_once()
+        self.assertEqual(st._baking, (0,))
+        self.assertEqual(set(st.meshes), {0,1})
+
+    def test_promotion_reuses_only_unchanged_live_meshes(self):
+        import bake
+        st = bake.Streamer.__new__(bake.Streamer)
+        shell, facade = object(), object()
+        st.world = NS(chunks={0:{"m":{1:(0,3),17:(1 << 44,9)}}})
+        st._part,st._prep,st._tj,st.uploads = {},{},{},{}
+        st.stale,st.lite_keys,st.meshes = set(),{0:(-2.,11.)},{0:[{1:shell,17:facade},0]}
+        st.frame,st.recent,st.mesh_loaded,st.sph,st.shadow_revision = 0,[],1,{},0
+        stream = st.building_stream = NS(levels=lambda *a:(1,),current={0:(2,)},preparing={})
+        part = st._mesh_part(0,False,False)
+        self.assertEqual(part[1],[(1,None),(17,(1 << 44,9))])
+        st._drop_part(0)
+        self.assertIs(st.meshes[0][0][17],facade)
+        st.stale.add(0)
+        self.assertEqual(st._mesh_part(0,False,False)[1][0],(1,(0,3)))
+        st._drop_part(0)
+        st.stale.clear()
+        stream.current[0] = (1,)
+        with patch.object(bake.gl3d,"free_model") as free:
+            self.assertTrue(st._load_meshes(0))
+            free.assert_not_called()
+        self.assertNotIn(0,st.lite_keys)
+        self.assertEqual(st.meshes[0][0],{1:shell,17:facade})
+
+    def test_shadow_versions_include_replacements_and_removals(self):
+        import bake
+        st = bake.Streamer.__new__(bake.Streamer)
+        st.world = NS(chunks={0:{"bb":(-5,-1,5,7)},1:{"bb":(300,0,320,20)}})
+        st.recent,st.shadow_revision = [],0
+        st.caster_changed(1)
+        self.assertFalse(st.loaded_near(0,-10,-10,10,10))
+        st.caster_changed(0)
+        self.assertTrue(st.loaded_near(1,-10,-10,10,10))
+        self.assertFalse(st.loaded_near(2,-10,-10,10,10))
+
+    def test_runoff_publish_during_slot_scan(self):
+        import runoff
+        fields = {(1,0):object(),(50,0):object()}
+        # Simulate another tile becoming ready while looking up an old slot.
+        class Slots(dict):
+            def get(self, slot):
+                fields[0,0] = object()
+                return super().get(slot)
+        slots = Slots()
+        with patch.object(runoff,"_fields",fields), patch.object(runoff,"_slots",slots), \
+                patch.object(runoff,"_texture",1), patch.object(runoff,"rl"):
+            runoff.place(NS(chunk=120),(0,0))
+            self.assertEqual(list(slots),[(1,0)])
+            self.assertNotIn((50,0),fields)
+            runoff.place(NS(chunk=120),(0,0))
+            self.assertIn((0,0),slots)
+
     def test_cells(self):
         a,b = NS(x=-.1,y=0),NS(x=0,y=0)
         g = actors._cells_flat([b,a],2.)

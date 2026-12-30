@@ -404,15 +404,16 @@ class _Virtual:
             for off in offs:
                 self.lru.pop(off, None)
 
-    def _binary(self, item):
+    def _binary(self, item, target=None):
         _k, path, o, n, offset = item
         mm = self._map(path)
         dx, base, dz = offset
-        pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.array((dx, base or 0, dz), np.float32)
+        local = np.frombuffer(mm,np.float32,n*3,o).reshape(n,3)
+        pos = np.add(local, np.array((dx,base or 0,dz),np.float32),out=target)
         if base is None:                                    # paving: heights over the terrain of this very world
             pos[:, 1] += self.w.th_v(pos[:, 0], pos[:, 2])
-        uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
-        col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
+        uv = np.frombuffer(mm,np.float32,n*2,o+n*12).reshape(n,2)
+        col = np.frombuffer(mm,np.uint8,n*4,o+n*20).reshape(n,4)
         return pos, uv, col
 
     def _mask_boxes(self, pos, hide_boxes):
@@ -470,20 +471,28 @@ class _Virtual:
                 self.lru.move_to_end(off)
                 return hit
         orig, hides, adds, hide_boxes = self.entries[off]
-        parts = []
+        # Write translated vertices straight into the final contiguous streams.
+        # A large hall no longer needs a second full set of temporary positions.
+        cursor = orig[1] if orig is not None else 0
+        counts = [a[3] if a[0] == "bin" else len(a[1][0]) for a in adds]
+        total = cursor + sum(counts)
+        pos = np.empty((total,3),np.float32)
+        uv = np.empty((total,2),np.float32)
+        col = np.empty((total,4),np.uint8)
+        out = pos,uv,col
         if orig is not None:
-            pos, uv, col = (np.array(a) for a in self.w.mesh_arrays(*orig))
+            pos[:cursor],uv[:cursor],col[:cursor] = self.w.mesh_arrays(*orig)
             for start, count in hides:
-                pos[start:start + count] = 0                # degenerate triangles, as billboards.filter_furniture_mesh does
+                pos[start:min(cursor,start + count)] = 0
             if hide_boxes:
-                self._mask_boxes(pos, hide_boxes)
-            parts.append((pos, uv, col))
-        for item in adds:
+                self._mask_boxes(pos[:cursor], hide_boxes)
+        for item, n in zip(adds,counts):
+            dst = slice(cursor,cursor+n)
             if item[0] == "mem":
-                parts.append(item[1])
-                continue
-            parts.append(self._binary(item))
-        out = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
+                pos[dst],uv[dst],col[dst] = item[1]
+            else:
+                _,uv[dst],col[dst] = self._binary(item,pos[dst])
+            cursor += n
         with self.lock:
             self.lru[off] = out
             while len(self.lru) > 8:
@@ -548,6 +557,13 @@ def _open_porch(world, i, path):
     """Lead the walls of building i round an open porch: `path` runs from one point of an outline edge to another."""
     b = world.buildings[i]
     ring = [tuple(p) for p in b["ring"]]
+    # Open halls use an enclosing cutout. As in _shape, the mesh supplies
+    # their solid counters and piers. Splicing the cutout creates a phantom wall.
+    if len(path) >= 3:
+        import shapely as sh
+        if sh.Polygon(path).contains_properly(sh.Polygon(ring)):
+            world.open_shells = getattr(world,"open_shells",set()) | {i}
+            return
 
     def off(k):
         p, e = np.array(ring[k]), np.subtract(ring[(k+1) % len(ring)], ring[k])
@@ -813,7 +829,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
                 world.ultra_bays.add(ck)
         else:
             world.buildings[i]["h"] = h_it
-            if meta and meta.get("porch"):
+            if meta and meta.get("porch") and not meta.get("walls"):
                 _open_porch(world, i, [(x+dx, z+dz) for x, z in meta["porch"]])
             if meta and meta.get("walls"):                   # a whole new line of walls, e.g. behind a colonnade
                 world.buildings[i]["ring"] = ring = [(x+dx, z+dz) for x, z in meta["walls"]]
@@ -837,6 +853,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
     if virt is None:
         virt = world._ultra = _Virtual(world)
     virt.sources = {b: Path(src) for b, src in sources.items()}
+    virt.fronts = {}
     ends = {}
     for ck_mat in set(hide) | set(hide_boxes) | set(extra):
         ck, mat = ck_mat
@@ -862,6 +879,8 @@ def _apply_records(world, records, sources, shapes, on_points=None):
                 spans.append((mat, st, n))
                 cursor[mat] = cursor.get(mat, 0) + n
             ch.setdefault("lod", []).append((lo, hi, spans))
+            if MAT_GLAZ in counts:
+                virt.fronts.setdefault(ck,[]).append((lo[0]-12,lo[2]-12,hi[0]+12,hi[2]+12))
         bb = ch.get("bb")
         lo = np.min([r[0] for r in items], 0)
         hi = np.max([r[1] for r in items], 0)

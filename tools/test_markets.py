@@ -29,6 +29,21 @@ class Markets(unittest.TestCase):
         self.assertEqual(len(set(p[-1] for p in peds)),len(peds))
         return peds
 
+    def test_counter_cache(self):
+        import marketart
+        self.w.market_types = ["bit","flowers"]
+        self.w.th = lambda x,z: x-z
+        cache = {}
+        bays = list(marketart.nearby(self.w,0,0,35,cache))
+        self.assertEqual(len(bays),12)
+        self.w.th = lambda *a: self.fail("cached row read terrain twice")
+        self.assertEqual(list(marketart.nearby(self.w,0,0,35,cache)),bays)
+        self.assertEqual(list(marketart.nearby(self.w,0,0,2,cache)),[])
+        for pattern,x,y,z,angle,pos in bays:
+            self.assertAlmostEqual(y,x-z+.1)
+            self.assertAlmostEqual(pos.y,y,places=5)
+        self.assertEqual(pattern,24)
+
     def test_shift(self):
         self.assertFalse(self.poses(6.99))
         self.assertEqual(len(self.poses(7)),12)

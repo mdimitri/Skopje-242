@@ -1162,6 +1162,12 @@ def main():
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
     import farview
     renderer.farview = farview.FarView(world, tex.get("A"), tex)
+    if renderer.farview.skyline and renderer.farview.skyline.gpu and hasattr(frame_native.kernels,"static_nodes"):
+        from renderer_v2.clusters import StaticDraw
+        try:
+            streamer.hierarchy = StaticDraw()
+        except RuntimeError as err:
+            log(f"[clusters] direct mesh fallback: {err}")
     sky_pts = queue.SimpleQueue()
     sky_prog = [None]
     sky_counts = queue.SimpleQueue()
@@ -1545,6 +1551,9 @@ def main():
         g = gap[o]
         lite = {k for k, v in zip(ks, (g >= near).tolist()) if v}
         farset = {k for k, v in zip(ks, (g >= mid).tolist()) if v}
+        if cam_ is not None and (fronts := getattr(getattr(world,"_ultra",None),"fronts",None)):
+            from renderer_v2.streaming import prioritize
+            ks = prioritize(ks, fronts, x_, z_)
         res = (ks, lite, farset)
         _rw_cache[0] = (x_, z_, far, near, mid, fwd, res)
         return res
@@ -3762,6 +3771,7 @@ def main():
         city = None if indoor_ or cp_covered or not street_on else renderer.farview
         present.reflections.prepare(cam, key, city, sim.clock.dark)
         present.begin(True)
+        renderer.opaque_depth = (present.depth,present.rt.texture.width,present.rt.texture.height) if sf_on else None
         renderer.facade_jitter = present.facade_offset() if sf_on and cfg["aa"] else None
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
@@ -4158,6 +4168,8 @@ def main():
             streamer.building_stream.upload.cancel()
         streamer.building_stream.worker.shutdown(cancel_futures=True)
     streamer._prep_ex.shutdown(cancel_futures=True)
+    if streamer.hierarchy:
+        streamer.hierarchy.close()
     if streamer.terrain:
         streamer.terrain.shutdown(cancel_futures=True)
     if streamer.grass_stream:

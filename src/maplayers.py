@@ -2,6 +2,8 @@
 from collections import Counter, defaultdict
 from itertools import chain
 
+import sys
+from frame_native import install
 import pyray as rl
 
 import fieldgear
@@ -59,7 +61,7 @@ def static_points(hud, sim):
         yield "kiosk", x, y, ""
 
 
-def live_points(hud, sim, chunks=None):
+def live_points(hud, sim, chunks=None, pickups=None):
     missions = sim.missions
     if missions.enabled:
         for key, quest in missions.catalog.items():
@@ -77,7 +79,7 @@ def live_points(hud, sim, chunks=None):
     if sim.kit:
         for x, y, kind in sim.kit.sites:
             yield kind, x, y, ""
-    for x, y, kind, available, *_ in sim.pickups:
+    for x, y, kind, available, *_ in (sim.pickups if pickups is None else pickups):
         if available:
             yield "can" if kind == "fuel" else kind, x, y, ""
     for b in sim.bodies:
@@ -155,6 +157,7 @@ class Layers:
             self.groups[group][2].update(sorted(labels.items()))
         self.static = [p for p in points if abs(p[1]) <= sim.w.hx and abs(p[2]) <= sim.w.hy]
         self.counts = Counter(p[0] for p in self.static)
+        self.pickup_order = None
         self.by_chunk = defaultdict(list)
         for point in self.static:
             _, x, y, _ = point
@@ -268,7 +271,16 @@ class Layers:
         chunks = [(i, j) for i in range(int((cx-dx)//chunk), int((cx+dx)//chunk)+1)
                   for j in range(int((cy-dy)//chunk), int((cy+dy)//chunk)+1)]
         local = chain.from_iterable(self.by_chunk.get(key, ()) for key in chunks)
-        live = (p for p in live_points(hud, sim, chunks)
+        # Positions are fixed. Availability changes in place, while dropped cash
+        # and restore operations can change the list between any two frames.
+        order = tuple(sim.pickups)
+        if order != self.pickup_order:
+            self.pickup_order = order
+            self.pickup_cells = defaultdict(list)
+            for i, p in enumerate(order):
+                self.pickup_cells[p[0]//chunk,p[1]//chunk].append(i)
+        indices = sorted(i for k in chunks for i in self.pickup_cells.get(k,()))
+        live = (p for p in live_points(hud, sim, chunks, (order[i] for i in indices))
                 if abs(p[1]-cx) <= dx and abs(p[2]-cy) <= dy)
         size = min(20, max(12, min(w, h)//8))
         cells = self.clusters(chain(live, local), to, rect, size, shape)
@@ -372,3 +384,6 @@ class Layers:
                     desc = f"{self.index+1}/{len(stack)}   ·   {desc}"
                 font.draw_text(font.fit(desc, 17, w, True), mx, my+h+6, 17, GOLD, True)
         return selected
+
+
+install(sys.modules[__name__], Layers)

@@ -1,13 +1,16 @@
 """Stream real building meshes between the street and five-view captures."""
+from itertools import groupby
 import math
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import raylib as RL
 
 import gl3d
 import surfacepack
+from frame_native import bind_graphics
 from buildinglod import NAMES, material_spans
 from .pages import visual_tier
 
@@ -20,8 +23,10 @@ MAX_CORNERS = 8_000_000
 class SkylineMeshes:
     def __init__(self, world, textures):
         self.world, self.textures = world, textures
-        self.worker = ThreadPoolExecutor(1, "skyline-mesh")
+        self.worker = ThreadPoolExecutor(2, "skyline-mesh")
+        self.driver = bind_graphics(RL)
         self.sites = {}
+        self.ultra = set()
         self.ready = {}
         self.pending = self.prefetch = self.upload = None
         self.partial = []
@@ -39,33 +44,43 @@ class SkylineMeshes:
                 print("[skyline] CPU fallback",err)
         for key, ch in world.chunks.items():
             off = ch.get("m", {}).get(17, (0,))[0]
-            if off < 1 << 44 or not ch.get("lod"):
+            if not ch.get("lod"):
                 continue
             records = ch["lod"]
+            ultra = off >= 1 << 44
             spans = material_spans(part for _,_,parts in records for part in parts
                                    if part[0] not in (6,18,19))
             boxes = [(tuple((a+b)*.5 for a,b in zip(lo,hi)), max(b-a for a,b in zip(lo,hi)))
-                     for lo,hi,parts in records if any(mat == 17 for mat,_,_ in parts)]
-            cost = ch["m"][17][1] + sum(n for mat,_,n in spans if mat != 17)
-            if boxes:
+                     for lo,hi,parts in records if not ultra or any(mat == 17 for mat,_,_ in parts)]
+            if boxes and spans:
+                if ultra:
+                    self.ultra.add(key)
+                    spans = [part for part in spans if part[0] != 17]
+                cost = sum(n for mat,_,n in spans) + (ch["m"][17][1] if ultra else 0)
                 self.sites[key] = boxes, cost, spans
 
     def _read(self, key):
         # Keep the whole chunk under one owner, including ordinary neighbours
         # and plinths. Never include road and prop runs after the building spans.
         mats = self.world.chunks[key]["m"]
-        off, count = mats[17]
-        arrays = self.world.mesh_arrays(off, count)
-        low = visual_tier(self.world._ultra, off, arrays, "low", allow_cook=False)
-        bounds = None
-        if self.gpu and len(low[0]) >= 48000:
-            from .clusters import clusters
-            low,bounds = clusters(low)
-        parts = [(17, low, bounds)]
-        for mat, start, n in self.sites[key][2]:
-            if mat != 17:
-                arrays = self.world.mesh_arrays(*mats[mat])
-                parts.append((mat, tuple(a[start:start+n] for a in arrays),None))
+        parts = []
+        if key in self.ultra:
+            off, count = mats[17]
+            arrays = self.world.mesh_arrays(off, count)
+            low = visual_tier(self.world._ultra, off, arrays, "low", allow_cook=False)
+            bounds = None
+            if self.gpu and len(low[0]) >= 48000:
+                from .clusters import clusters
+                low,bounds = clusters(low)
+            parts.append((17, low, bounds))
+        # Replacement holes can split the same material into many runs.
+        # Gather once on a worker and never draw the intervening furniture.
+        for mat, runs in groupby(self.sites[key][2],lambda p:p[0]):
+            arrays = self.world.mesh_arrays(*mats[mat])
+            slices = [slice(start,start+n) for _,start,n in runs][::-1]
+            streams = tuple(a[slices[0]] if len(slices)==1 else np.concatenate([a[s] for s in slices])
+                            for a in arrays)
+            parts.append((mat,streams,None))
         return parts
 
     def select(self, keys, near, fr, fade_start):
@@ -76,6 +91,9 @@ class SkylineMeshes:
             if key not in self.sites:
                 continue
             boxes, cost, _ = self.sites[key]
+            regular = key not in self.ultra
+            if regular and key in near:
+                continue
             x, z = (key[0]+.5)*side, (key[1]+.5)*side
             dist = math.hypot(x-px,z-pz)
             if dist+side*.71 > fade_start or (key in near and dist < side):
@@ -89,7 +107,8 @@ class SkylineMeshes:
                     continue
                 depth = fr.depth(*center)
                 pixels = size*fr.lod_fpx/max(1.,depth-size*.5)
-                if pixels < (14 if retained else 20):
+                threshold = (44 if retained else 64) if regular else (14 if retained else 20)
+                if pixels < threshold:
                     continue
                 delta = tuple(a-b for a,b in zip(center,fr.p))
                 u = sum(a*b for a,b in zip(delta,fr.r))/(fr.th*depth)
@@ -97,13 +116,19 @@ class SkylineMeshes:
                 priority = max(priority, pixels/(1.+8.*(u*u+v*v)))
             if priority:
                 priority *= (1.15 if retained else 1.) / math.sqrt(cost+60000)
-                candidates.append((key in near, -priority, key, cost))
+                candidates.append((regular, key in near, -priority, key, cost))
 
         budget = MAX_CORNERS
         selected = set()
         self.order.clear()
-        for _, _, key, cost in sorted(candidates):
+        # Use remaining room for the four most prominent ordinary blocks.
+        # Keep the same memory limit and give installed landmarks first pick.
+        ordinary = 0
+        for regular, _, _, key, cost in sorted(candidates):
+            if regular and ordinary == 4:
+                break
             if cost <= budget:
+                ordinary += regular
                 selected.add(key)
                 budget -= cost
                 self.order.append(key)
@@ -129,16 +154,18 @@ class SkylineMeshes:
             first = next((key for key in self.order if key not in self.ready), None)
             if first is not None:
                 self.pending = (first, self.worker.submit(self._read, first))
-            return
+            else:
+                return
         key, job = self.pending
-        if not job.done():
-            return
-        parts = job.result()
-        # Overlap a single read with staged uploads, within the selection budget.
+        # Prepare the second selected chunk during the first read or upload.
+        # Only the main thread touches GL, in priority order.
         if self.prefetch is None:
             other = next((k for k in self.order if k != key and k not in self.ready), None)
             if other is not None:
                 self.prefetch = (other,self.worker.submit(self._read,other))
+        if not job.done():
+            return
+        parts = job.result()
         deadline = time.perf_counter()+.00065
         while parts:
             mat, arrays, bounds = parts[-1]
@@ -171,11 +198,27 @@ class SkylineMeshes:
             self.gpu.forget(model)
         gl3d.free_model(model)
 
+    def visible_faces(self):
+        return sum(models[-1].meshes[0].triangleCount for key in self.queue
+                   if (models := self.ready[key]) and models[-1].meshes[0].vaoId in self.gpu.ranges)
+
     def draw(self, key, fr):
-        for model in self.ready[key]:
-            if self.gpu and self.gpu.draw_model(model,fr):
-                continue
-            RL.DrawMesh(model.meshes[0],model.materials[0],self.ident)
+        # The Ultra stream is prepared first and uploaded last. Submit the
+        # preceding regular materials together, preserving their depth order.
+        models = self.ready[key]
+        if not models:
+            return
+        last = models[-1]
+        grouped = self.gpu and last.meshes[0].vaoId in self.gpu.ranges
+        direct = models[:-1] if grouped else models
+        if direct:
+            if self.driver:
+                self.driver.meshes(direct,self.ident)
+            else:
+                for model in direct:
+                    RL.DrawMesh(model.meshes[0],model.materials[0],self.ident)
+        if grouped and not self.gpu.draw_model(last,fr):
+            RL.DrawMesh(last.meshes[0],last.materials[0],self.ident)
 
     def _cancel(self):
         if self.pending:

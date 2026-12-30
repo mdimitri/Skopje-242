@@ -94,10 +94,9 @@ def geometry():
         np.testing.assert_array_equal(a[ids],b)
 
 
-def actor_lights():
+def actor_lights(rigid=render._rigid_mat, wheel=render._wheel_mat):
     # Keep a reference to the original functions before installing the
     # compiled methods, as the game does on supported Windows systems.
-    rigid, wheel = render._rigid_mat, render._wheel_mat
     def glows():
         lights = night.Night.__new__(night.Night)
         lights.street = 24.
@@ -120,6 +119,65 @@ def actor_lights():
         for side in (-1.,1.):
             args = (h,.2,1.3,.33,side)
             np.testing.assert_array_equal(wheel(ref,*args),render._wheel_mat(model,*args))
+
+
+def projection_and_ground():
+    import gtchall, world
+    w = SimpleNamespace(tstep=10.,hx=10.,hy=10.,tnx=3,tny=3,
+                        tl=[0.,1.,-2.,4.,.5,8.,9.,3.,1.],qidx=None)
+    box = [(-5.,-4.),(5.,-4.),(5.,4.),(-5.,4.)]
+    hall = SimpleNamespace(box=(-5.,5.,-4.,4.),rooms=[[box,[],[(0.,1.),(1.,0.),(0.,-1.),(-1.,0.)]]])
+    fr = SimpleNamespace(p=(1.,2.,3.),f=(0.,0.,1.),u=(0.,1.,0.),r=(1.,0.,0.),
+                         th=1.,tv=.5,kh=2**.5,kv=1.25**.5,far=800.)
+    def values():
+        for x in (-20.,-5.,-1.,-.01,0.,.5,1.,5.,13.):
+            for z in (-20.,-4.,0.,1.,4.,17.,804.):
+                y = world.World.th(w,x,z)
+                yield (y,gtchall.Hall.in_hall(hall,x,z),render.Frustum.sphere(fr,x,y,z,1.),
+                       render.Frustum.depth(fr,x,y,z))
+    expected = list(values())
+    _frame.install_world(world)
+    _frame.install_gtchall(gtchall)
+    _frame.install_render(render)
+    assert list(values())==expected
+
+
+def pedestrians():
+    import markets
+    def dispatch():
+        def person(i,x,y):
+            return SimpleNamespace(pid=i,x=x,y=y,mode="walk",remote=False,hp=100,foe=None,
+                                   convo_tree=None,encounter=False,pose=None,vault_path=None,work_role=None)
+        people = [person(i,*p) for i,p in enumerate([(10.,0.),(100.,50.),(160.,-50.),(-90.,8.)])]
+        body = SimpleNamespace(x=85.,y=50.,speed=12.)
+        proc = trafficproc.TrafficProc.__new__(trafficproc.TrafficProc)
+        proc.ok,proc.pending,proc.n = True,False,1
+        proc.sim = SimpleNamespace(peds=SimpleNamespace(list=people,hall=None),bodies=[body])
+        proc.sh = SimpleNamespace(edges=())
+        proc.pown,proc.pproxy,proc.psync = {},{},{}
+        proc.padds,proc.pkills = [[]],[[]]
+        proc.peds_post(0.,0.)
+        assert set(proc.pown)=={2,3},proc.pown
+        body.x,body.y = 175.,-50.
+        proc.peds_post(0.,0.)
+        assert set(proc.pown)=={1,3} and proc.pkills==[[2]],(proc.pown,proc.pkills)
+    def market():
+        world = SimpleNamespace(market_rows=[(3.,-4.,.2,5,False),(-6.,1.,.6,2,True)],
+                                market_types=["bit","flowers"],th=lambda x,y: 2.,ground_y=lambda x,y: 2.)
+        scene = SimpleNamespace(w=world,frustum=SimpleNamespace(p=(0.,2.,0.)),
+                                _in=lambda *a:True,_gait=lambda *a:21)
+        rows = []
+        for t in (0.,.8,1.,2.,5.,32.,137.):
+            peds=[]
+            markets.crowd(scene,None,12.,t,peds,[])
+            rows.extend([p[:8] for p in peds])
+        return np.asarray(rows)
+    dispatch()
+    expected = market()
+    _frame.install_trafficproc(trafficproc)
+    _frame.install_markets(markets)
+    dispatch()
+    np.testing.assert_allclose(market(),expected,rtol=0,atol=1e-10,equal_nan=False)
 
 
 def trees():
@@ -168,5 +226,7 @@ if __name__ == "__main__":
     geometry()
     beams()
     trees()
+    projection_and_ground()
     actor_lights()
+    pedestrians()
     print("PASS native motion, collisions, shadows, geometry, tree placement and headlight rays")

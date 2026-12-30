@@ -149,34 +149,44 @@ def counter(pattern, distant=False):
     return pos,np.zeros((len(pos),2),np.float32),colors,np.repeat(normals,3,axis=0)
 
 
-def nearby(world, px, pz, radius):
+def nearby(world, px, pz, radius, cache):
+    import pyray as rl
+    # Row positions, board heights and stock are fixed by the installed market.
+    # Cache only rows reached by this camera. The fade and visibility stay live.
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
         if (x-px)**2+(z-pz)**2>(radius+n*1.3+3)**2:
             continue
-        produce = world.market_types[row] not in ("flowers","carsija")
-        c,s = math.cos(a),math.sin(a)
-        for side in ((1,) if small else (-1,1)):
-            v = .54 if small else side*2.08
-            for i in range(n):
-                u = (2*i+1-n)*1.3
-                xx,zz = x+c*u-s*v,z+s*u+c*v
-                if (xx-px)**2+(zz-pz)**2<radius**2:
+        if row not in cache:
+            bays = cache[row] = []
+            produce = world.market_types[row] not in ("flowers","carsija")
+            c,s = math.cos(a),math.sin(a)
+            for side in ((1,) if small else (-1,1)):
+                v = .54 if small else side*2.08
+                angle = -math.degrees(a+(math.pi if side<0 else 0))
+                for i in range(n):
+                    u = (2*i+1-n)*1.3
+                    xx,zz = x+c*u-s*v,z+s*u+c*v
+                    y = world.th(xx,zz)+.1
                     pattern = (round(xx*7)+round(zz*13)+i*5)%12
-                    yield (pattern+12*small if produce else 24),xx,zz,a+(math.pi if side<0 else 0)
+                    bays.append((pattern+12*small if produce else 24,xx,y,zz,angle,rl.Vector3(xx,y,zz)))
+        for bay in cache[row]:
+            if (bay[1]-px)**2+(bay[3]-pz)**2<radius**2:
+                yield bay
 
 
 def draw(renderer):
     import gl3d
     import pyray as rl
     import modelpool
+    import raylib as RL
     fr = renderer.frustum
     px,py,pz = fr.p
     models = renderer.market_models
     scale = min(1.7,max(.65,fr.lod_fpx/935.))
     # Warm the shared meshes before the first visible bay, even when approaching backwards.
     built = 0
-    for pattern,x,z,a in nearby(renderer.w,px,pz,68*scale):
-        y = renderer.w.th(x,z)+.1
+    up,unit = rl.Vector3(0,1,0),rl.Vector3(1,1,1)
+    for pattern,x,y,z,angle,pos in nearby(renderer.w,px,pz,68*scale,renderer.market_rows):
         distance = math.hypot(x-px,z-pz,y+1.4-py)/scale
         if distance >= 68:
             continue
@@ -195,6 +205,5 @@ def draw(renderer):
         if distance>=51 or key not in models or not fr.sphere(x,y+1.4,z,2.):
             continue
         fade = min(1.,(51-distance)/15)
-        tint = rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))
-        rl.draw_model_ex(models[key],rl.Vector3(x,y,z),rl.Vector3(0,1,0),
-                         -math.degrees(a),rl.Vector3(1,1,1),tint)
+        tint = rl.WHITE if fade==1. else rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))
+        RL.DrawModelEx(models[key],pos,up,angle,unit,tint)

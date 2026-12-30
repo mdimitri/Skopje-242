@@ -752,15 +752,24 @@ class LiveFace:
         a, b = m.pos[self.ids[rigid]].astype(float), self.built[:m.live][rigid].astype(float)
         self.turn = np.linalg.lstsq(a - a.mean(axis=0), b - b.mean(axis=0), rcond=None)[0].T
         self.move = b.mean(axis=0) - self.turn @ a.mean(axis=0)
-        self.sides = []                                    # per eye: its corners, their place around the eyeball's centre, resting direction
+        self.sides,self.eyes = self._eyes(key,tier,bool(tone) or not keeps_props(key,frame))
+
+    @staticmethod
+    @lru_cache(maxsize=128)
+    def _eyes(key,tier,busy):
+        # Rest positions and pupil directions depend on the mesh, never its pose.
+        m = model(key,tier)
+        ids = m.faces[busy][-m.live:]
+        sides = []                                    # per eye: its corners, their place around the eyeball's centre, resting direction
         full = model(key, 3)                               # the middle mesh may have lost its small pupils
         pupils = full.pos[np.array(full.materials) == 'Pupil']
         for side in (1, -1):
-            at = np.nonzero(m.eyes[self.ids] & (m.pos[self.ids, 0] * side > 0))[0]
-            q = m.pos[self.ids[at]].astype(float)
+            at = np.nonzero(m.eyes[ids] & (m.pos[ids, 0] * side > 0))[0]
+            q = m.pos[ids[at]].astype(float)
             centre = np.linalg.lstsq(np.column_stack((2 * q, np.ones(len(q)))), (q * q).sum(axis=1), rcond=None)[0][:3]
-            self.sides.append((at, q - centre, _unit(pupils[pupils[:, 0] * side > 0].mean(axis=0) - centre)))
-        self.eyes = m.pos[self.ids[m.eyes[self.ids]]].mean(axis=0)
+            sides.append((at, q - centre, _unit(pupils[pupils[:, 0] * side > 0].mean(axis=0) - centre)))
+        eyes = m.pos[ids[m.eyes[ids]]].mean(axis=0)
+        return sides,eyes
 
     def corners(self, look):
         """New corner positions for look = (follow 0..1, target in the mesh's space, jaw 0..1), or None when they already show it."""

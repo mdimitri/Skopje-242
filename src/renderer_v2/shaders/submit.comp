@@ -6,6 +6,29 @@ layout(local_size_x=64) in;
 #ifdef CLUSTERS
 struct Range { vec4 lo; vec4 hi; float diameter[128]; };
 uniform float focal;
+// The depth pass runs after the main camera's opaque geometry, without a frame of lag.
+layout(std430,binding=2) readonly buffer DepthTiles { float tiles[]; };
+uniform vec4 depthInfo; // dimensions, projection m10 and m14
+bool hidden(vec4 center,vec3 extent,mat4 rows,float front){
+    if(depthInfo.x==0. || front<1.) return false;
+    vec2 halfWidth=vec2(dot(abs(rows[0].xyz),extent),dot(abs(rows[1].xyz),extent));
+    float back=2.*center.w-front;
+    vec2 a=center.xy-halfWidth,b=center.xy+halfWidth;
+    // Use the extremum of both denominators on each side of the optical axis.
+    vec2 low=(min(a/front,a/back)*.5+.5)*depthInfo.xy-2.;
+    vec2 high=(max(b/front,b/back)*.5+.5)*depthInfo.xy+2.;
+    ivec2 first=ivec2(max(low,vec2(0.)))/16;
+    ivec2 last=ivec2(min(high,depthInfo.xy-1.))/16;
+    ivec2 n=last-first+1;
+    if(n.x*n.y>64 || any(lessThanEqual(n,ivec2(0)))) return false;
+    // DETAIL_VS computes z from w. Leave extra room for depth quantisation.
+    float nearest=.5+.5*(depthInfo.w/front-depthInfo.z)-.000004;
+    int stride=(int(depthInfo.x)+15)/16;
+    for(int y=first.y;y<=last.y;y++)
+        for(int x=first.x;x<=last.x;x++)
+            if(tiles[y*stride+x]>=nearest) return false;
+    return true;
+}
 #else
 struct Range { vec4 lo; vec4 hi; };
 #endif
@@ -29,6 +52,7 @@ void main(){
 #ifdef CLUSTERS
     // Conservative projected diameter at the closest point of this cluster.
     float depth=max(.001,center.w-dot(abs(rows[3].xyz),extent));
+    if(visible && hidden(center,extent,rows,depth)) visible=false;
     float offAxis=length(center.xy)/depth;
     float limit=.8*depth/(max(focal,1.)*(1.+offAxis));
     uint first=0u, end=visible ? uint(hi.w)/3u : 0u;

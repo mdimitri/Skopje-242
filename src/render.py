@@ -5,6 +5,7 @@ import sys
 import time
 import os
 from collections import OrderedDict
+from functools import lru_cache
 
 import numpy as np
 import pyray as rl
@@ -56,6 +57,7 @@ LOD_PPM = 2.4
 ZERO = V3(0, 0, 0)
 
 
+@lru_cache(maxsize=512)
 def gait_cycle(arch, run, slow=False):
     """Ground covered by one stride cycle (two steps) of a person model, matched to how far its legs reach:
     stroll (~1.45 m), walk (~1.95 m NPC / ~2.15 m player), run (~2.85 m NPC / ~3.3 m player)."""
@@ -376,6 +378,7 @@ class Renderer:
         self._frames = 0
         self.log, self._vanish_t = print, -99.0          # main points log at logs/game.log
         self.market_models = {}
+        self.market_rows = {}
         self.ajvar_models = {}
         self.part = lambda name, fn, *a: fn(*a)              # the game puts Guard.part here: one broken piece must not blank the city
         self.ped_models = {}                       # tier 1 with the default palette, used as worker fallbacks
@@ -1654,14 +1657,24 @@ class Renderer:
                                 draw_level(old, band, -side)
                                 draw_level(incoming, band, side)
                             elif m.meshCount == 1:
-                                draw_mesh(m.meshes[0], m.materials[0], ident)
+                                if not st.hierarchy or not st.hierarchy.draw_model(m,fr):
+                                    draw_mesh(m.meshes[0], m.materials[0], ident)
                             else:
                                 draw_model(m, ZERO, 1.0, WHITE)
                         if skyline and skyline.queue:
                             # Nearby walls are already in depth. Reuse facade jitter and history.
                             gl_["polyoffset"](0.,0.)
-                            for key in skyline.queue:
-                                skyline.draw(key,fr)
+                            depth = getattr(self,"opaque_depth",None)
+                            occlude = depth and depth[0] and skyline.gpu and cam.projection == rl.CAMERA_PERSPECTIVE
+                            use_tiles = occlude and skyline.visible_faces() >= 65536
+                            if use_tiles:
+                                skyline.gpu.begin_depth(*depth)
+                            try:
+                                for key in skyline.queue:
+                                    skyline.draw(key,fr)
+                            finally:
+                                if use_tiles:
+                                    skyline.gpu.end_depth()
                         rl.rl_draw_render_batch_active()
                     finally:
                         if offset:
@@ -3271,7 +3284,7 @@ class Renderer:
 
 
 if bind_graphics(RL):
-    install(sys.modules[__name__], Renderer)
+    install(sys.modules[__name__], Renderer, Frustum)
 
 
 def _with_actions():

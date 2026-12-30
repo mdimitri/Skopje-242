@@ -80,6 +80,85 @@ def triangle_parts(const unsigned int[:,::1] xyz):
     return parents
 
 
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def static_nodes(const float[:,::1] xyz):
+    # Keep vertex order, including coplanar decals. One 32-lane workgroup
+    # owns a parent followed by 32 leaves of up to 128 consecutive faces.
+    import numpy as np
+    cdef Py_ssize_t n = xyz.shape[0]
+    if n % 3 or xyz.shape[1] != 3 or n > 16777216:
+        raise ValueError("invalid static mesh")
+    nodes = np.zeros((((n+12287)//12288)*33,8),np.float32)
+    cdef float[:,::1] dst = nodes
+    cdef Py_ssize_t start,end,row,group,i,j
+    cdef float a,b,c
+    with nogil:
+        for start in range(0,n,384):
+            end = min(start+384,n)
+            group = (start//12288)*33
+            row = group+1+(start//384)%32
+            for j in range(3):
+                a = b = xyz[start,j]
+                for i in range(start+1,end):
+                    c = xyz[i,j]
+                    if c < a:
+                        a = c
+                    if c > b:
+                        b = c
+                dst[row,j],dst[row,j+4] = a,b
+                if row == group+1 or a < dst[group,j]:
+                    dst[group,j] = a
+                if row == group+1 or b > dst[group,j+4]:
+                    dst[group,j+4] = b
+            dst[row,3],dst[row,7] = start,end-start
+            dst[group,3] = (start//12288)*12288
+            dst[group,7] += end-start
+    return nodes
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def part_sizes(const float[:,::1] xyz, const float[:,::1] uv, const int[::1] labels):
+    # Reduce bounds by triangle component directly, without three inverse
+    # maps per triangle and six repeated NumPy scatter operations.
+    import numpy as np
+    cdef Py_ssize_t n = labels.shape[0]
+    if xyz.shape[0]!=n*3 or uv.shape[0]!=n*3 or xyz.shape[1]!=3 or uv.shape[1]!=2:
+        raise ValueError("invalid cluster streams")
+    cdef float[:,::1] boxes = np.empty((n,6),np.float32)
+    cdef float inf = float("inf")
+    sizes = np.zeros(n,np.float32)
+    cdef float[::1] dst = sizes
+    cdef Py_ssize_t i,k,t,j
+    cdef float v
+    with nogil:
+        for t in range(n):
+            for j in range(3):
+                boxes[t,j] = inf
+                boxes[t,j+3] = -inf
+        for t in range(n):
+            k = labels[t]
+            if k < 0 or k >= n:
+                raise ValueError("invalid component")
+            for i in range(3*t,3*t+3):
+                if uv[i,1] <= -4097.:
+                    dst[k] = inf
+                for j in range(3):
+                    v = xyz[i,j]
+                    if v < boxes[k,j]:
+                        boxes[k,j] = v
+                    if v > boxes[k,j+3]:
+                        boxes[k,j+3] = v
+        for t in range(n):
+            if boxes[t,0] == inf or dst[t] == inf:
+                continue
+            for j in range(3):
+                v = boxes[t,j+3]-boxes[t,j]
+                dst[t] += v*v
+    return np.sqrt(sizes)[np.asarray(labels)]
+
+
 cdef class Shadows:
     cdef const float[::1] transforms
     cdef list spans
@@ -215,6 +294,18 @@ ctypedef struct Matrix:
 
 cdef class Draw:
     cdef object ffi
+    cdef object rl
+    cdef void (*program)(unsigned int) noexcept
+    cdef void (*unprogram)() noexcept
+    cdef void (*unvao)() noexcept
+    cdef unsigned int (*default_texture)() noexcept
+    cdef Matrix (*projection)() noexcept
+    cdef void (*matrix)(int,Matrix) noexcept
+    cdef void (*base)(unsigned int,unsigned int,unsigned int) noexcept
+    cdef void (*dispatch)(unsigned int,unsigned int,unsigned int) noexcept
+    cdef void (*multi)(unsigned int,void*,int,int) noexcept
+    cdef void (*barrier)(unsigned int) noexcept
+    cdef void (*bind)(unsigned int,unsigned int) noexcept
     cdef public long calls
     cdef void (*draw_mesh)(Mesh, Material, Matrix) noexcept
     cdef void (*previous)(Shader, int, Matrix) noexcept
@@ -258,8 +349,84 @@ cdef class Draw:
         self.uv = <void (*)(float,float) noexcept><uintptr_t>entry("rlTexCoord2f")
         self.vertex = <void (*)(float,float,float) noexcept><uintptr_t>entry("rlVertex3f")
 
+        self.rl = rl
+        self.program = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableShader")
+        self.unprogram = <void (*)() noexcept><uintptr_t>entry("rlDisableShader")
+        self.unvao = <void (*)() noexcept><uintptr_t>entry("rlDisableVertexArray")
+        self.default_texture = <unsigned int (*)() noexcept><uintptr_t>entry("rlGetTextureIdDefault")
+        self.projection = <Matrix (*)() noexcept><uintptr_t>entry("rlGetMatrixProjection")
+        self.matrix = <void (*)(int,Matrix) noexcept><uintptr_t>entry("rlSetUniformMatrix")
+
+    def bind_indirect(self, job):
+        import ctypes
+        self.base = <void (*)(unsigned int,unsigned int,unsigned int) noexcept><uintptr_t>ctypes.cast(job.base,ctypes.c_void_p).value
+        self.dispatch = <void (*)(unsigned int,unsigned int,unsigned int) noexcept><uintptr_t>ctypes.cast(job.dispatch,ctypes.c_void_p).value
+        self.multi = <void (*)(unsigned int,void*,int,int) noexcept><uintptr_t>ctypes.cast(job.multi,ctypes.c_void_p).value
+        self.barrier = <void (*)(unsigned int) noexcept><uintptr_t>ctypes.cast(job.barrier,ctypes.c_void_p).value
+        self.bind = <void (*)(unsigned int,unsigned int) noexcept><uintptr_t>ctypes.cast(job.bind,ctypes.c_void_p).value
+
     cdef uintptr_t ptr(self, obj) except 0:
         return <uintptr_t>self.ffi.cast("uintptr_t", self.ffi.addressof(obj))
+
+    def indirect(self, job, int count, matrix, material, unsigned int source):
+        # The compute dispatch and draw are one unit on the context thread.
+        # Keep the same material slots and ordering as City.run.
+        cdef Matrix vp = (<Matrix*>self.ptr(matrix))[0]
+        cdef unsigned int target = job.output
+        cdef int units[7]
+        cdef int i, slot, loc
+        cdef float color[4]
+        cdef float focal
+        cdef bint hierarchy = job.hierarchy
+        cdef bint cluster = job.clusters
+        cdef bint detailed = cluster or hierarchy
+        cdef unsigned int default_texture = self.default_texture()
+        cdef unsigned int vao = job.model.meshes[0].vaoId
+        shader = material.shader
+        maps = material.maps
+        slots = shader.locs
+        self.base(0x90D2,0,source)
+        self.base(0x90D2,1,target)
+        self.program(job.program)
+        self.matrix(job.vp,vp)
+        if cluster:
+            focal = job.pixels[0]
+            self.uniform(job.focal,&focal,self.rl.RL_SHADER_UNIFORM_FLOAT,1)
+        if not hierarchy:
+            self.uniform(job.count,&count,self.rl.RL_SHADER_UNIFORM_INT,1)
+        self.dispatch(count//32 if hierarchy else (count+63)//64,1,1)
+        self.barrier(0x2040)
+        self.base(0x90D2,0,0)
+        self.base(0x90D2,1,0)
+        self.program(shader.id)
+        self.matrix(slots[self.rl.SHADER_LOC_MATRIX_MVP],vp)
+        loc = slots[self.rl.SHADER_LOC_COLOR_DIFFUSE]
+        if loc >= 0:
+            color[:] = [1.,1.,1.,1.]
+            self.uniform(loc,color,self.vec4,1)
+        if detailed:
+            self.matrix(slots[self.rl.SHADER_LOC_MATRIX_PROJECTION],self.projection())
+            loc = slots[self.rl.SHADER_LOC_COLOR_SPECULAR]
+            if loc >= 0:
+                spec = maps[self.rl.MATERIAL_MAP_SPECULAR].color
+                color[:] = [spec.r/255.,spec.g/255.,spec.b/255.,spec.a/255.]
+                self.uniform(loc,color,self.vec4,1)
+            units[:] = [0,1,3,4,5,6,10]
+        else:
+            units[0], units[1] = 0,3
+        for i in range(7 if detailed else 2):
+            slot = units[i]
+            self.texture_slot(slot)
+            self.texture(maps[slot].texture.id or default_texture)
+        self.vao(vao)
+        self.bind(0x8F3F,target)
+        self.multi(4,NULL,count,16)
+        self.bind(0x8F3F,0)
+        self.unvao()
+        for i in range(6 if detailed else 1,-1,-1):
+            self.texture_slot(units[i])
+            self.untexture()
+        self.unprogram()
 
     def begin_motion(self):
         self.batch_motion = True

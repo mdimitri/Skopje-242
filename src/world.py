@@ -9,6 +9,8 @@ import pickle
 import time
 import zlib
 
+import sys
+from frame_native import install
 import numpy as np
 from crosswalks import CrossingMap
 from roadwidth import half_width, has_sidewalk
@@ -607,7 +609,8 @@ class World:
         self.cg = 16.0
         self.cgrid, self.median_cells, roof_posts = startcache.cached(
             self, "walls", (World._walls,), lambda: self._walls(P),
-            (getattr(self, "market_shells", set()), getattr(self, "porches", {}), self.gates))
+            (getattr(self, "market_shells", set()), getattr(self, "porches", {}), self.gates,
+             getattr(self, "open_shells", set())))
         if getattr(self, "market_rows", None):
             import markets
             markets.counters(self)
@@ -649,8 +652,9 @@ class World:
                     return rf
             return None
         roof_posts = []
+        open_shells = getattr(self, "market_shells", set()) | getattr(self, "open_shells", set())
         for bi, b in enumerate(self.buildings):
-            if bi in getattr(self, "market_shells", ()):
+            if bi in open_shells:
                 continue
             ring = b["ring"]
             m = len(ring)
@@ -2009,3 +2013,6 @@ class World:
                         if d < best:
                             best, res = d, (ei, e["cum"][k])
         return res
+
+
+install(sys.modules[__name__], World)

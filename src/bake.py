@@ -447,7 +447,7 @@ class Streamer:
         self.world = world
         self.tex = tex
         self.max_ground, self.max_mesh = max_ground, max_mesh
-        self.lite_keys = set()
+        self.lite_keys = {}                  # published lite meshes and their conservative height bounds
         self.tree_fades = {}  # key -> start time and outgoing visible tree models
         self.tree_lvl = {}                       # key -> detail level of the tree meshes now loaded for the chunk (src/treegen.py)
         self.focus = None                        # (x, y) the avatar: chunks pick their tree level by distance from it (main.py sets it every frame)
@@ -482,11 +482,13 @@ class Streamer:
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
         self.uploads = {}
-        self._prep_ex = ThreadPoolExecutor(2, "chunk-prep")
+        paving.prepare_clear(world)
+        self._prep_ex = ThreadPoolExecutor(PARTS, "chunk-prep")
         self.terrain = ThreadPoolExecutor(2, "terrain-prep")
         self._terrain_jobs = {}
         self.grass_stream = None
         self.building_stream = None
+        self.hierarchy = None
         if hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
             from renderer_v2.streaming import BuildingStream
             self.building_stream = BuildingStream()
@@ -618,7 +620,7 @@ class Streamer:
             if arrays is None:
                 return None, 1e9, -1e9
             y = arrays[0][:, 1]
-            return (*arrays, None, None), float(y.min()), float(y.max())
+            return (*arrays, None, None, None), float(y.min()), float(y.max())
         pos, uv, col = self.world.mesh_arrays(off, n)
         if mat == 17 and off >= 1 << 44:
             from renderer_v2.pages import visual_tier
@@ -670,14 +672,15 @@ class Streamer:
         # Tier gathers and assembled Ultra pages already own resident CPU
         # storage. The upload only reads them and holds a reference until done.
         if off >= 1 << 44:
-            return (np.ascontiguousarray(pos, np.float32), np.ascontiguousarray(uv, np.float32),
-                    np.ascontiguousarray(col, np.uint8), shadow, flowers), y0, y1
-        return (np.array(pos, dtype=np.float32, order="C"), np.array(uv, dtype=np.float32, order="C"),
-                np.array(col, dtype=np.uint8, order="C"), shadow, flowers), y0, y1       # copies: the disk pages are read here, not in the upload
+            pos,uv,col = np.ascontiguousarray(pos,np.float32),np.ascontiguousarray(uv,np.float32),np.ascontiguousarray(col,np.uint8)
+        else:
+            pos,uv,col = np.array(pos,np.float32,order="C"),np.array(uv,np.float32,order="C"),np.array(col,np.uint8,order="C")
+        nodes = None
+        if self.hierarchy and mat in (17,18,19) and 98304 <= len(pos) <= 16777216:
+            nodes = kernels.static_nodes(pos)
+        return (pos, uv, col, shadow, flowers, nodes), y0, y1
 
-    def _load_meshes(self, key, lite=False, deadline=None):
-        """Uploads a chunk's meshes one material at a time; past `deadline` (perf_counter) it stops and the next call
-        carries on, so one big chunk cannot cost a whole frame.  Returns True when the chunk is complete."""
+    def _mesh_part(self, key, lite, prepare):
         ch = self.world.chunks.get(key)
         part = self._part.get(key)
         if part is not None and part[4] != lite:
@@ -689,21 +692,45 @@ class Streamer:
                 todo0.append((25, (0, 0)))
             if ch and ch.get("t") and getattr(self.world, "version", 0) >= TREES_FROM:
                 todo0.append(("trees", None))                    # the world stores only tree positions: their meshes are made here (src/treegen.py)
-            part = self._part[key] = [{}, todo0, 1e9, -1e9, lite]
+            low,high = 1e9,-1e9
+            if not lite and key in self.meshes and key in self.lite_keys and key not in self.stale:
+                # A lite-to-full promotion changes road dressing, decals, kit
+                # details and trees. Keep the resident shells unless their
+                # target tier has also changed. Transfer ownership only on publish.
+                low,high = self.lite_keys[key]
+                resident = self.meshes[key][0]
+                for i,(mat,span) in enumerate(todo0):
+                    if mat not in resident or mat not in (0,1,2,4,5,7,8,9,10,11,12,13,14,15,16,17):
+                        continue
+                    if mat == 17 and self.building_stream:
+                        levels = self.building_stream.levels(self,key,span[0])
+                        previous = self.building_stream.current.get(key,())
+                        if levels != (previous or (0,)*len(levels)):
+                            continue
+                    todo0[i] = mat,None
+            part = self._part[key] = [{}, todo0, low, high, lite]
+        if prepare and key not in self._prep:
+            prep = self._prep[key] = {}
+            for mat, span in part[1]:
+                if span is None:
+                    continue
+                tiers = self.building_stream.prepare(self,key,span[0]) if mat == 17 and self.building_stream else None
+                prep[mat] = self._prep_ex.submit(self._mesh_data,key,mat,*span,lite,tiers)
+        return part
+
+    def _load_meshes(self, key, lite=False, deadline=None):
+        """Uploads a chunk's meshes one material at a time; past `deadline` (perf_counter) it stops and the next call
+        carries on, so one big chunk cannot cost a whole frame.  Returns True when the chunk is complete."""
+        ch = self.world.chunks.get(key)
+        part = self._mesh_part(key,lite,deadline is not None and deadline-time.perf_counter()<.02)
         out, todo = part[0], part[1]
         processed = False
         while todo:
             if deadline is not None and (out or processed) and time.perf_counter() > deadline:
                 return False
-            if todo[0][0] != "trees" and deadline is not None and deadline - time.perf_counter() < 0.02:       # in play: the thread prepares, the frame uploads
-                prep = self._prep.get(key)
-                if prep is None:
-                    prep = self._prep[key] = {}
-                    for m_, span in todo:
-                        if m_ == "trees":
-                            continue
-                        tiers = self.building_stream.prepare(self, key, span[0]) if m_ == 17 and self.building_stream else None
-                        prep[m_] = self._prep_ex.submit(self._mesh_data, key, m_, *span, lite, tiers)
+            if todo[0][1] is None and todo[0][0] != "trees":
+                out[todo.pop(0)[0]] = None
+                continue
             # A job can outlive the budget that scheduled it. Never block on
             # result() when the next frame has a different deadline.
             if todo[0][0] != "trees" and self._prep.get(key) and not self._prep[key][todo[0][0]].done():
@@ -737,7 +764,7 @@ class Streamer:
             part[2], part[3] = min(part[2], y0), max(part[3], y1)
             if data is None:
                 continue
-            pos, uv, col, shadow, flowers = data
+            pos, uv, col, shadow, flowers, nodes = data
             if flowers is not None and self.detail > 0:
                 fm = grass.flower_model(flowers)
                 if fm is not None:
@@ -757,6 +784,8 @@ class Streamer:
                 elif mat in (0, 1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
                     gl3d.apply_building_detail(m, mat)               # facade / roof relief towards the sun, grit, streaks
                 surfacepack.bind(m)
+                if nodes is not None and gl3d.building_detail():
+                    self.hierarchy.add(m,nodes)
                 out[mat] = m
                 if shadow is not None:
                     sm = gl3d.make_model(*shadow)
@@ -766,23 +795,29 @@ class Streamer:
         self._prep.pop(key, None)
         self.stale.discard(key)
         old = self.meshes.get(key)
+        shared_detail = False
         if old:                                                  # low-quality set swapped for the full one only now
+            for mat, model in out.items():
+                if model is None:
+                    out[mat] = old[0].pop(mat)
+                    shared_detail |= mat == 17
             if len(part) > 5:
                 self._begin_tree_fade(key, old[0], out, part[5])
             for m in old[0].values():
                 gl3d.free_model(m)
         y0, y1 = part[2], part[3]
-        if self.building_stream:
+        if self.building_stream and not shared_detail:
             self.building_stream.published(key)
         self.meshes[key] = [out, self.frame]
         self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
-        (self.lite_keys.add if lite else self.lite_keys.discard)(key)      # only now: a half-done upgrade must stay pending
+        if lite:
+            self.lite_keys[key] = y0,y1
+        else:
+            self.lite_keys.pop(key,None)
         if len(part) > 5:
             self.tree_lvl[key] = part[5]
         bb = ch.get("bb") if ch else None
-        self.recent.append((self.mesh_loaded + 1, bb))         # (the sun shadow redraws only for new meshes near it)
-        if len(self.recent) > 256:
-            del self.recent[:128]
+        self.caster_changed(key)
         self.sph[key] = _sphere(bb[0], bb[1], bb[2], bb[3], y0, y1) if bb is not None and y1 >= y0 else None
         self.mesh_loaded += 1
         return True
@@ -1028,7 +1063,7 @@ class Streamer:
             if old is not None:
                 gl3d.free_model(old)
         e[0].update(new)
-        self.shadow_revision += 1
+        self.caster_changed(key)
         self.tree_lvl[key] = lvl
         return True
 
@@ -1045,8 +1080,14 @@ class Streamer:
             for m in part[0].values():
                 gl3d.free_model(m)
 
+    def caster_changed(self, key):
+        self.shadow_revision += 1
+        self.recent.append((self.shadow_revision,self.world.chunks[key].get("bb")))
+        if len(self.recent) > 256:
+            del self.recent[:128]
+
     def loaded_near(self, since, x0, z0, x1, z1):
-        """Was a chunk mesh touching the box loaded after load number `since`?  (None when the log does not reach back.)"""
+        """Did a caster in the box change after this revision? None if the log is too short."""
         if not self.recent or self.recent[0][0] > since + 1:
             return None
         for n, bb in reversed(self.recent):
@@ -1116,6 +1157,18 @@ class Streamer:
                     continue
                 if not self._baking or self._baking[0] != key:
                     self._terrain_jobs[key] = self.terrain.submit(self._terrain,key)
+        # Mesh reads and filtering do not depend on the ground texture. Get
+        # them moving while the first ground map is still being rasterized.
+        if want_meshes and self.terrain and budget_ms < 20 and len(self._part) < PARTS:
+            for key in wanted:
+                if len(self._part) >= PARTS or time.perf_counter()-t0 >= budget_ms*.001:
+                    break
+                # Include upgrades in distance order. Filling every slot with
+                # new outer chunks would starve a closer tree or street.
+                if key in self._part or key in self.bad or key not in self.world.chunks:
+                    continue
+                if key not in self.meshes or key in self.stale or (key in self.lite_keys and key not in lite):
+                    self._mesh_part(key,key in lite,True)
         if self.building_stream and self.building_stream.fades:
             from renderer_v2.streaming import SWEEP_SECONDS
             for key, (start, _, _) in list(self.building_stream.fades.items()):
@@ -1156,15 +1209,13 @@ class Streamer:
             if n and (time.perf_counter() - t0) * 1000 > budget_ms:
                 break
             try:
-                # A pending worker may yield before the deadline. Keep its texture
-                # even if a camera turn has reordered the requested chunks.
-                if need_g and self.terrain and self._baking and self._baking[0] in wanted:
-                    continue
-                if need_g and not self._bake(key, t0 + budget_ms / 1000.0):
-                    break                                        # unfinished: carries on next frame
+                # Keep the half-painted texture when a worker yields or the
+                # camera turns. Use remaining time to upload independent meshes.
+                if need_g and not (self.terrain and self._baking and self._baking[0] in wanted):
+                    self._bake(key, t0 + budget_ms / 1000.0)
+                if need_g and time.perf_counter() - t0 >= budget_ms * .001:
+                    break
                 if need_m:
-                    if need_g and (time.perf_counter() - t0) * 1000 > budget_ms:       # the bake alone used the frame's budget: meshes next frame
-                        break
                     if key not in self._part and len(self._part) >= PARTS:
                         continue
                     if not self._load_meshes(key, key in lite, t0 + budget_ms / 1000.0):
@@ -1183,8 +1234,9 @@ class Streamer:
                 self._cancel_tree(k)
         if self._baking is not None and self._baking[0] not in wanted:
             self._abandon_bake()                                 # walked away from a half-painted chunk
-        for key in [k for k in self._part if k not in wanted]:
-            self._drop_part(key)                                 # walked away from a half-loaded chunk
+        for key in list(self._part):
+            if key not in wanted or (key in self.meshes and key in self.lite_keys and key in lite and key not in self.stale):
+                self._drop_part(key)                             # left the chunk or reversed an unfinished upgrade
         # Build at most 1 deferred nearby grass chunk when within 90 m and frame budget remains
         gp = getattr(self, "_grass_pending", None)
         available = self.grass_stream is None or self.grass_stream.poll(self)
@@ -1226,7 +1278,7 @@ class Streamer:
         if len(self.meshes) > self.max_mesh:
             ultra = getattr(self.world, "_ultra", None)
             for key, e in sorted(self.meshes.items(), key=lambda kv: kv[1][1])[: len(self.meshes) - self.max_mesh]:
-                if e[1] < self.frame - 2:
+                if e[1] < self.frame - 2 and key not in self._part:
                     for m in e[0].values():
                         gl3d.free_model(m)
                     if self.building_stream:
@@ -1238,6 +1290,8 @@ class Streamer:
                             if offs:
                                 ultra.evict(offs)
                     del self.meshes[key]
+                    self.caster_changed(key)
+                    self.lite_keys.pop(key,None)
                     self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
                     self._end_tree_fade(key)
                     self.tree_lvl.pop(key, None)

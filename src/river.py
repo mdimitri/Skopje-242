@@ -29,6 +29,7 @@ class Course:
 
     def __init__(self, world):
         self.w = world
+        self.flow_grids = {}
         lines = []
         for line in getattr(world, "wlines", ()):
             if line["w"] < 6:
@@ -100,6 +101,35 @@ class Course:
         d, i = self.tree.query((x, z))
         return int(i), float(d)
 
+    def grid_flow(self, x, z, step):
+        # The bed follows the camera in 16 m steps on a fixed world grid.
+        # Only the new strips need river course queries. Wake state lives on the GPU.
+        shape = x.shape
+        key = shape, step
+        x0,z0 = x[0,0],z[0,0]
+        old = self.flow_grids.get(key)
+        if old is not None:
+            ox,oz,previous = old
+            dx,dz = (x0-ox)/step,(z0-oz)/step
+            if (dx.is_integer() and dz.is_integer()
+                    and abs(dx)<shape[1] and abs(dz)<shape[0]):
+                dx,dz = int(dx),int(dz)
+                if dx == dz == 0:
+                    return previous
+                src = np.s_[max(dz,0):shape[0]+min(dz,0), max(dx,0):shape[1]+min(dx,0)]
+                dst = np.s_[max(-dz,0):shape[0]-max(dz,0), max(-dx,0):shape[1]-max(dx,0)]
+                missing = np.ones(shape,bool)
+                missing[dst] = False
+                flow = tuple(np.empty_like(v) for v in previous)
+                for out,prior,strip in zip(flow,previous,self.flow(x[missing],z[missing])):
+                    out[dst] = prior[src]
+                    out[missing] = strip
+                self.flow_grids[key] = x0,z0,flow
+                return flow
+        flow = self.flow(x,z)
+        self.flow_grids[key] = x0,z0,flow
+        return flow
+
     def flow(self, x, z):
         """The river's own way and speed at arrays of places, before anything stands in it: vx, vz."""
         if self.tree is None:
@@ -128,7 +158,7 @@ def bed(course, corner, cell):
     at = np.array([(z - corner[1]) / coarse + pad - .5, (x - corner[0]) / coarse + pad - .5])
     fluid = map_coordinates(gaussian_filter(raw.astype(np.float32), .8), at, order=1) > .5
     bank = distance_transform_edt(fluid).astype(np.float32) * cell
-    vx, vz = course.flow(cx, cz)
+    vx, vz = course.grid_flow(cx, cz, coarse)
     shore = map_coordinates(distance_transform_edt(raw).astype(np.float32) * coarse, at, order=1)
     slow = 1. - np.exp(-shore / 4.5)
     vx, vz = (map_coordinates(v.astype(np.float32), at, order=1) * slow for v in (vx, vz))

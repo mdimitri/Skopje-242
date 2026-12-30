@@ -11,6 +11,19 @@ TIERS = ("ultra", "high", "medium", "low")
 LIMITS = (42., 96., 168.)
 
 
+def prioritize(ordered, fronts, x, z):
+    """Keep the original order within each group. A hall can span several chunks."""
+    first, rest = [], []
+    for key in ordered:
+        for x0,z0,x1,z1 in fronts.get(key,()):
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                first.append(key)
+                break
+        else:
+            rest.append(key)
+    return first+rest
+
+
 def select(bounds, eye, previous, scale=1.):
     x, y, z = eye
     levels = []
@@ -136,9 +149,11 @@ class BuildingStream:
                     gl3d.set_texture(model, st.tex.get("glaz") or st.tex["A"])
                     gl3d.apply_building_detail(model, 17)
                     surfacepack.bind(model)
+                    if data[5] is not None and gl3d.building_detail():
+                        st.hierarchy.add(model,data[5])
                     old = st.meshes[key][0][17]
                     st.meshes[key][0][17] = model
-                    st.shadow_revision += 1
+                    st.caster_changed(key)
                     previous = self.current.get(key, ()) or (0,)*len(levels)
                     changed = [box for box,a,b in zip(self.bounds[key],previous,levels) if a != b]
                     if changed and gl3d.building_detail():
