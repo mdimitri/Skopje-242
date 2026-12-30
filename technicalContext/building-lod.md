@@ -22,8 +22,14 @@ nested inside the scene target: `end_texture_mode` returns to the default target
 ## Geometry beyond streamed chunks
 
 Before choosing captures, `renderer_v2/skyline_meshes.py` selects visible
-Ultra chunks using the largest projected building extent at capped focal
-length. Refresh selection every 80 ms, enter above 72 px, leave below 56 px.
+Ultra chunks using projected building extent at capped focal length. Refresh
+selection every 80 ms, enter at 20 px, leave below 14 px. Weight by distance
+from screen centre and estimated upload cost, with a 15% retention bonus.
+The 900 m merge in `FarView._plan` exempts tiles containing Ultra sites
+within the non-fading band. Otherwise flight can hide a landmark from the
+selector even when it still spans dozens of pixels. Check the museum from
+the southwest at 400, 700, 1100 and 1500 m with the city loaded. Verify
+membership in the actual draw queue as well as selection and residency.
 The worker gathers existing low or finer corner lookups, retaining source
 geometry if none is cooked. It includes neighbouring building spans and
 plinths. Never submit the footprint or capture for a chunk in the draw queue.
@@ -35,11 +41,11 @@ and footprint blocks. The main view draws the queue after nearby opaque
 buildings with the same facade jitter and temporal reconstruction.
 
 On Windows with indirect draws enabled, `renderer_v2/clusters.py` sorts
-material 17 streams of at least 300,000 corners into spatial groups of 128
-triangles. Four shorter prefixes omit small disconnected parts by diameter
-(8, 16, 32, 64 cm), preserving connected surfaces and opening IDs. The
-`CLUSTERS` path of `submit.comp` culls bounds and chooses a prefix at a
-nominal 0.8 px threshold. A fully visible page with little potential saving
+material 17 streams of at least 48,000 corners into spatial groups of 128
+triangles. Each triangle inherits its connected component diameter. Lit
+parts receive infinite diameter. The `CLUSTERS` path of `submit.comp`
+culls bounds and binary searches each descending list at a nominal 0.8 px
+threshold. CPU and shader layouts must agree on 136 floats per group. A fully visible page with little potential saving
 uses a direct draw. This is a chunk cache with local cluster decisions.
 The test for visibility covers the frustum only. Neither occlusion queries
 nor individual cluster streaming are implemented. The surface error of
@@ -48,11 +54,22 @@ the source reduction is separate from the projected part cutoff.
 `gl3d.DETAIL_VS` uses projection Z from clip W in perspective to avoid
 cancellation between independent world-coordinate dot products. Bind
 matProjection on custom indirect submissions too. This improves depth
-stability but cannot separate coincident planes. Run `tools/test_lod_depth.py`
+stability but cannot separate coincident planes. The helicopter chase view
+also increases the near plane gradually up to 4 m at 200 m ground clearance.
+The cockpit keeps its own near plane. Run `tools/test_lod_depth.py`
 and `tools/test_skyline_meshes.py` (optionally with `osm_market_biser`).
 The latter requires installed and cached assets and compares full mesh,
 capture and streamed geometry with the same camera. Its timings include
 a clear and driver overhead, not a city frame.
+
+## Other distance paths
+
+Vehicle and pedestrian meshes use projected size with authored tiers.
+`bake.Streamer._tree_want` scales its altitude-aware rings with the building
+camera scale. `grass.draw` scales the CPU cell search and the shader's 3D
+thinning distance together. The overhead map keeps horizontal distance.
+Street furniture, terrain, animated models and the distant forest remain
+separate paths. They do not consume the Ultra triangle clusters.
 
 ## Capture fallback
 

@@ -27,22 +27,21 @@ def clusters(arrays):
     diameter = np.linalg.norm(hi-lo,axis=1)
     # A lit point can be visible even when the mesh is subpixel.
     diameter[part[uv[:,1] <= -4097.]] = np.inf
-    level = np.searchsorted([.08,.16,.32,.64],diameter[part[::3]])
+    size = diameter[part[::3]]
     centers = pos.reshape(-1,3,3).mean(1)
     x,y,z = np.floor(centers.T/4).astype(np.int32)
     order = np.lexsort((x,y,z))
-    # Each 128-triangle leaf stores four shorter prefixes sharing the same vertices.
+    # A descending list lets the shader binary-search a prefix at any depth.
     group = np.arange(len(order))//128
-    order = order[np.lexsort((-level[order],group))]
+    order = order[np.lexsort((-size[order],group))]
     streams = tuple(np.ascontiguousarray(v.reshape(-1,3,v.shape[1])[order].reshape(v.shape)) for v in arrays)
     first = np.arange(0,len(order),128)*3
-    bounds = np.empty((len(first),12),np.float32)
+    bounds = np.zeros((len(first),136),np.float32)
     bounds[:,:3] = np.minimum.reduceat(streams[0],first,axis=0)
     bounds[:,4:7] = np.maximum.reduceat(streams[0],first,axis=0)
     bounds[:,3] = first
     bounds[:,7] = np.minimum(384,len(pos)-first)
-    for i in range(4):
-        bounds[:,8+i] = 3*np.add.reduceat(level[order]>i,first//3)
+    bounds[group,np.arange(len(order))%128+8] = size[order]
     return streams,bounds
 
 
@@ -61,8 +60,9 @@ class ClusterDraw(City):
         center = tuple(map(float,(lo+hi)*.5))
         radius = float(np.linalg.norm(hi-lo)*.5)
         # Dispatch only when enough work could actually be culled.
-        counts = bounds[:,7:].sum(0)
-        cut = next((d for d,n in zip((.08,.16,.32,.64),counts[1:]) if n<counts[0]*.75),np.inf)
+        sizes = bounds[:,8:].ravel()[:model.meshes[0].triangleCount]
+        index = len(sizes)//10
+        cut = float(np.partition(sizes,index)[index])
         self.ranges[vao] = (buffer(SSBO,bounds.nbytes,bounds.ctypes.data,0x88E4),
                             len(bounds),center,radius,cut)
         if len(bounds)>self.capacity:

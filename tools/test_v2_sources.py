@@ -28,6 +28,9 @@ def check_stream_wait():
     assert st._tree_want(key, False) == 4
     st.eye_height = 85.
     assert st._tree_want(key, False) == 3
+    st.building_stream = SimpleNamespace(scale=1.5)
+    assert st._tree_want(key, False) == 4
+    st.building_stream = None
     st.eye_height = 15.
     assert st._tree_want(key, False) == 4
     st._part = {}

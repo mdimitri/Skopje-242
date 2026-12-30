@@ -206,6 +206,7 @@ class FarView:
         self.sph = {}
         self.captures = self.skyline = None
         self._retain = set()
+        self._ultra_tiles = set()
         self.roots = {}
         self.gpu = self.forest = self.instances = None
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
@@ -213,6 +214,8 @@ class FarView:
             from renderer_v2.skyline_meshes import SkylineMeshes
             self.captures = Captures(world, textures)
             self.skyline = SkylineMeshes(world, textures)
+            for x,z in self.skyline.sites:
+                self._ultra_tiles.add(("T",x//TILE,z//TILE))
 
     def prepare(self, pos, fr, far, near=(), fade_width=FADE):
         """GPU captures must finish before entering the scene's 3D pass."""
@@ -222,7 +225,7 @@ class FarView:
         if now < self.skyline.next_selection and now < self.captures.next_capture:
             self.skyline.advance()
             return
-        self._plan(pos[0], pos[1], NEAR_BAND, far)
+        self._plan(pos[0], pos[1], NEAR_BAND, far, fade_width)
         vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
         self._vis_cache = (fr.p, fr.f, fr.th, fr.tv, fr.far, vis, self._items)
         if now >= self.skyline.next_selection:
@@ -500,15 +503,16 @@ class FarView:
             rows.append((b, self.w.ground_y((x0 + x1) / 2, (y0 + y1) / 2)))
         return rows
 
-    def _plan(self, x, y, near, far):
+    def _plan(self, x, y, near, far, fade_width=FADE):
         """Items for the view from (x, y): per-chunk blocks where any part of the tile is nearer than NEAR_BAND, one coarse
         tile mesh where the whole tile is beyond it. Recomputed only when the viewer crosses a chunk."""
         S = self.w.chunk
         T = S * TILE
         ck = (math.floor(x / S), math.floor(y / S))
-        if getattr(self, "_pk", None) == (ck, near, far):
+        if getattr(self, "_pk", None) == (ck, near, far, fade_width):
             return
-        self._pk = (ck, near, far)
+        self._pk = (ck, near, far, fade_width)
+        mesh_range = far - fade_width + S * 1.415
         # Cache by camera cell. Plan out to the cell's farthest corner so crossing
         # the cell cannot reveal an omitted strip before the next plan.
         far += S * 1.415
@@ -522,8 +526,10 @@ class FarView:
         for tx, ty, g in zip(TX.tolist(), TY.tolist(), tg.tolist()):
             if g >= far:
                 continue
-            if g >= near:
-                k = ("T", tx, ty)
+            # A merged tile hides its individual buildings from the mesh selector.
+            # Split only Ultra tiles within reach of the unfaded geometry band.
+            k = ("T", tx, ty)
+            if g >= near and (g >= mesh_range or k not in self._ultra_tiles):
                 v = self.sph.get(k)
                 if v is None:
                     cx, cz = tx * T + T / 2, ty * T + T / 2
@@ -598,7 +604,7 @@ class FarView:
         rl.set_shader_value(self.shader, self._fade_loc, self._fade_buf, rl.SHADER_UNIFORM_VEC4)
         if self.captures is not None:
             self.captures.set_fade(fade)
-        self._plan(pos[0], pos[1], NEAR_BAND, far)
+        self._plan(pos[0], pos[1], NEAR_BAND, far, fade_width)
         if self.skyline:
             self.skyline.queue.clear()
         items = self._items

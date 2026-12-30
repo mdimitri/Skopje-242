@@ -26,7 +26,7 @@ uniform mat4 mvp;
 uniform vec3 camPos;
 uniform vec3 camRight; // y = 1 for the top-down gameplay camera
 uniform float time;
-uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
+uniform vec3 fadeRange; // start, end, relative focal length
 uniform int instBase;
 uniform vec4 lawn;
 uniform vec4 grounds[9];
@@ -58,7 +58,8 @@ void main(){
   bool median = slot >= 128.0;
   if (median) slot -= 16.0;
   bool overhead = camRight.y > .5;
-  float d = length(p.xz - camPos.xz);
+  // At altitude, tufts below the eye also shrink. Preserve the plan view.
+  float d = overhead ? length(p.xz-camPos.xz) : length(p-camPos)/fadeRange.z;
   int iid = gl_InstanceID + instBase;
   bool extra = iid > 0;
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -216,7 +217,7 @@ def _ensure():
             loc_ibase = rl.get_shader_location(sh, "instBase")
             _state = (
                 sh, tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase,
-                rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"),
+                rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[3]"),
                 rl.ffi.new("int *", 0), rl.ffi.new("int *", 1), pbr_tex,
             )
             _ident = rl.matrix_identity()
@@ -481,10 +482,11 @@ def flower_model(arrays):
     return m
 
 
-def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp):
-    """Draw the 11 extra near-field instances ONLY for 30 m sub-cells within 35 m of the camera."""
+def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp, scale):
+    # Include the 15 m half-cell around the scaled 19 m instance radius.
+    reach = 16. + 19.*scale
     near = [(first, count) for cell_x, cell_z, first, count in cells
-            if abs(cell_x - cx_w) < 35.0 and abs(cell_z - cy_w) < 35.0]
+            if abs(cell_x - cx_w) < reach and abs(cell_z - cy_w) < reach]
     if not near:
         return
     try:
@@ -530,7 +532,9 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=
     cx_w, cy_w = cam.position.x, cam.position.z
     if overhead:
         cx_w, cy_w = cam.target.x, cam.target.z
-    elif cam.position.y - world.ground_y(cx_w, cy_w) > 32.0:
+    scale = 1. if overhead or frustum is None else min(1.7,max(.65,frustum.lod_fpx/935.))
+    fade_end = 76.0 if detail >= 2 else 52.0
+    if not overhead and cam.position.y - world.ground_y(cx_w, cy_w) > fade_end*scale+20.:
         return
     # Fallback orientation for a sprite immediately under the eye.
     fx = cam.target.x - cx_w
@@ -538,16 +542,16 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=
     fl = math.hypot(fx, fz) or 1.0
     rx, rz = -fz / fl, fx / fl
 
-    fade_end = 76.0 if detail >= 2 else 52.0
     fade_start = 40.0 if detail >= 2 else 28.0
     u_cam[0], u_cam[1], u_cam[2] = cx_w, cam.position.y, cy_w
     u_right[0], u_right[1], u_right[2] = rx, float(overhead), rz
     u_time[0] = float(t % 10000.0)
-    u_fade[0], u_fade[1] = fade_start, fade_end
+    u_fade[0], u_fade[1], u_fade[2] = fade_start, fade_end, scale
+    fade_end *= scale
     rl.set_shader_value(sh, loc_cam, u_cam, rl.SHADER_UNIFORM_VEC3)
     rl.set_shader_value(sh, loc_right, u_right, rl.SHADER_UNIFORM_VEC3)
     rl.set_shader_value(sh, loc_time, u_time, rl.SHADER_UNIFORM_FLOAT)
-    rl.set_shader_value(sh, loc_fade, u_fade, rl.SHADER_UNIFORM_VEC2)
+    rl.set_shader_value(sh, loc_fade, u_fade, rl.SHADER_UNIFORM_VEC3)
     rl.set_shader_value(sh, loc_ibase, u_ibase0, rl.SHADER_UNIFORM_INT)
 
     boxes = np.zeros((9, 4), np.float32)
@@ -598,13 +602,13 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=
                         mesh.vertexCount, mesh.triangleCount = count, count // 3
                         draw_mesh(mesh[0], m.materials[0], ident)
                 elif (detail >= 2 and m is gmap.get(k_) and
-                        abs((gx + .5)*S - cx_w) < S*.5 + 22 and abs((gy + .5)*S - cy_w) < S*.5 + 22):
+                        abs((gx + .5)*S - cx_w) < S*.5 + 22*scale and abs((gy + .5)*S - cy_w) < S*.5 + 22*scale):
                     draw_mesh(m.meshes[0], m.materials[0], ident)
                     cells = _GRASS_CELLS.get(m.meshes[0].vaoId)
                     if cells:
                         if vp is None:
                             vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
-                        _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp)
+                        _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp, scale)
                 else:
                     draw_mesh(m.meshes[0], m.materials[0], ident)
 

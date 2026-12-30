@@ -40,6 +40,11 @@ def check_tiles():
         far.w = t
         far._plan(0.,0.,900.,1730.)
         assert any(len(k)==3 for k in far._items)
+        # Flight used to merge the museum into its parent before selection.
+        far._ultra_tiles.add(("T",1,0))
+        far._plan(-460.,1182.,900.,4630.,2700.)
+        assert (4,0) in far._items and ("T",1,0) not in far._items
+        far._plan(0.,0.,900.,1730.)
         for k in far._items:
             if len(k)==2:
                 assert ("T", k[0]//3, k[1]//3) not in far._items

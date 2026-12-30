@@ -58,7 +58,7 @@ class SkylineMeshes:
         arrays = self.world.mesh_arrays(off, count)
         low = visual_tier(self.world._ultra, off, arrays, "low", allow_cook=False)
         bounds = None
-        if self.gpu and len(low[0]) >= 300000:
+        if self.gpu and len(low[0]) >= 48000:
             from .clusters import clusters
             low,bounds = clusters(low)
         parts = [(17, low, bounds)]
@@ -80,10 +80,24 @@ class SkylineMeshes:
             dist = math.hypot(x-px,z-pz)
             if dist+side*.71 > fade_start or (key in near and dist < side):
                 continue
-            pixels = max((size*fr.lod_fpx/max(1., fr.depth(*center)-size*.5)
-                         for center,size in boxes if fr.sphere(*center,size*.87)), default=0.)
-            if pixels > (56 if key in self.ready else 72):
-                candidates.append((key in near, dist, key, cost))
+            # Prioritize visible detail per upload. Near the optical axis a small
+            # landmark can matter more than a large peripheral housing block.
+            retained = key in self.selected
+            priority = 0.
+            for center, size in boxes:
+                if not fr.sphere(*center,size*.87):
+                    continue
+                depth = fr.depth(*center)
+                pixels = size*fr.lod_fpx/max(1.,depth-size*.5)
+                if pixels < (14 if retained else 20):
+                    continue
+                delta = tuple(a-b for a,b in zip(center,fr.p))
+                u = sum(a*b for a,b in zip(delta,fr.r))/(fr.th*depth)
+                v = sum(a*b for a,b in zip(delta,fr.u))/(fr.tv*depth)
+                priority = max(priority, pixels/(1.+8.*(u*u+v*v)))
+            if priority:
+                priority *= (1.15 if retained else 1.) / math.sqrt(cost+60000)
+                candidates.append((key in near, -priority, key, cost))
 
         budget = MAX_CORNERS
         selected = set()

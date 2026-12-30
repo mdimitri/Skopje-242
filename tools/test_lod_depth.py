@@ -4,7 +4,7 @@ from test_building_lod import rl, pixels
 import gl3d
 
 
-def errors(rt, vertex):
+def errors(rt, vertex, distance=65., gap=.01):
     shader = rl.load_shader_from_memory(vertex, """#version 330
 in vec4 fragColor;
 out vec4 finalColor;
@@ -13,16 +13,16 @@ void main(){finalColor=fragColor;}""")
     center = np.array([6890.,230.,-5210.])
     normal = np.array([.6,0.,.8])
     side = np.array([.8,0.,-.6])
-    quad = np.array([center + x*side + [0,y,0] for x,y in
+    quad = np.array([center + (x*side + [0,y,0])*(distance/65.) for x,y in
                      ((-16,-16),(16,-16),(16,16),(-16,-16),(16,16),(-16,16))])
     colors = np.repeat([[0,255,0,255],[255,0,0,255]],6,axis=0)
-    # Draw the front (green) first, with a red plane 1 cm behind it.
-    model = gl3d.make_model(np.vstack((quad+normal*.01,quad)),np.zeros((12,2)),colors)
+    # Draw the front (green) first, with a red plane behind it.
+    model = gl3d.make_model(np.vstack((quad+normal*gap,quad)),np.zeros((12,2)),colors)
     model.materials[0].shader = shader
     bad = []
     try:
         for i in range(24):
-            eye = center+normal*65+side*(i*.13-1.5)
+            eye = center+normal*distance+side*(i*.13-1.5)
             cam = rl.Camera3D(rl.Vector3(*eye),rl.Vector3(*center),rl.Vector3(0,1,0),35.,0)
             rl.begin_texture_mode(rt)
             rl.clear_background(rl.BLACK)
@@ -53,6 +53,12 @@ out vec4 fragColor;
 void main(){fragColor=vertexColor; gl_Position=mvp*vec4(vertexPosition,1.);}"""
     before, after = errors(rt,old), errors(rt,gl3d.DETAIL_VS)
     print("rear pixels",before,after)
+    flight = []
+    for near in (.5,4.):
+        rl.rl_set_clip_planes(near,32000.)
+        flight.append(errors(rt,gl3d.DETAIL_VS,1500.,.20))
+    print("rear pixels at 1500 m",flight)
+    assert flight[1] < flight[0]
     rl.unload_render_texture(rt)
     rl.close_window()
     assert after==0

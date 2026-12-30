@@ -970,7 +970,11 @@ class Streamer:
             return TREE_FAR if lite else TREE_NEAR
         S, (fx, fy) = self.world.chunk, self.focus
         gap = math.hypot(max(key[0] * S - fx, 0.0, fx - (key[0] + 1) * S), max(key[1] * S - fy, 0.0, fy - (key[1] + 1) * S))
-        gap = math.hypot(gap, max(0., getattr(self, "eye_height", 0.) - 20.)) / self.tree_k
+        # Match the building projection, including zoom, altitude and the
+        # reduced resolution of secondary views. Keep the existing tree fades.
+        stream = getattr(self, "building_stream", None)
+        scale = stream.scale if stream else 1.
+        gap = math.hypot(gap, max(0., getattr(self, "eye_height", 0.) - 20.)) / (self.tree_k * scale)
         for r, lv in TREE_RINGS:
             if gap < r:
                 return lv
