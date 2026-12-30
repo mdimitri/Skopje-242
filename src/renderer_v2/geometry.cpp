@@ -164,6 +164,17 @@ struct Map { unsigned texture; int info[4]; uint8_t rgba[4]; float value; };
 struct Material { Shader shader; Map* maps; float params[4]; };
 static_assert(sizeof(Material)==40 && sizeof(Map)==28, "raylib 64 bit layout");
 
+struct Mesh {
+    int vertices, triangles;
+    void* arrays[6];
+    void* indices;
+    int bones;
+    void* animation[4];
+    unsigned vao;
+    unsigned* vbo;
+};
+static_assert(sizeof(Mesh)==120 && offsetof(Mesh,vao)==104, "raylib mesh layout");
+
 struct Api {
     void (*program)(unsigned);
     void (*unprogram)();
@@ -183,6 +194,10 @@ struct Api {
     void (*barrier)(unsigned);
     void (*multi)(unsigned,unsigned,void*,int,int);
     void (*ranges)(unsigned,const int*,unsigned,const void* const*,int);
+    void (*arrays)(int,int);
+    void (*source)(Mesh,Material,Matrix);
+    Matrix (*transform)();
+    bool (*stereo)();
 };
 
 struct Pipeline {
@@ -295,7 +310,11 @@ EXPORT bool draw_geometry(const Api& api, const Pipeline& pass, const Resident& 
                           const Material& material, const Matrix& model) {
     Matrix projection = api.projection();
     if (projection.f[14] != -1.f) return false; // orthographic pass
-    Matrix vp = api.mul(api.mul(model,api.view()),projection);
+    const int* loc = material.shader.loc;
+    if (!loc || loc[6]<0 || loc[10]>=0 || !material.maps ||
+        material.maps[7].texture || material.maps[8].texture || material.maps[9].texture) return false;
+    Matrix view = api.view();
+    Matrix vp = api.mul(api.mul(model,view),projection);
     // The operator norm is bounded by the largest absolute row sum of M^T M.
     float scale2 = 0;
     for (int i=0; i<3; ++i) {
@@ -332,9 +351,9 @@ EXPORT bool draw_geometry(const Api& api, const Pipeline& pass, const Resident& 
         api.base(storage,1,0);
     }
 
-    const int* loc = material.shader.loc;
     api.program(material.shader.id);
     api.matrix(loc[6],vp);
+    if (loc[7] >= 0) api.matrix(loc[7],view);
     if (loc[8] >= 0) api.matrix(loc[8],projection);
     if (loc[9] >= 0) api.matrix(loc[9],model);
     for (int i=0; i<2; ++i) {
@@ -368,6 +387,100 @@ EXPORT bool draw_geometry(const Api& api, const Pipeline& pass, const Resident& 
     api.slot(0);
     api.unprogram();
     return true;
+}
+
+// Meshes in a packet range share camera, transform, framebuffer and polygon state.
+// No GL resources survive this call. The game retains ownership of every mesh.
+struct Packet {
+    const Mesh* mesh;
+    const Material* material;
+    const Resident* resident;
+};
+
+EXPORT int draw_packets(const Api& api, const Pipeline& pass, const Packet* items,
+                        int count, const Matrix& model) {
+    constexpr int units = 11;
+    unsigned bound[units] = {};
+    uint32_t colors[2] = {};
+    unsigned shader = 0;
+    int adaptive = 0;
+    if (api.stereo()) {
+        for (int i=0; i<count; ++i) api.source(*items[i].mesh,*items[i].material,model);
+        return 0;
+    }
+    const Matrix view = api.view(), projection = api.projection();
+    const Matrix world = api.mul(model,api.transform());
+    const Matrix vp = api.mul(api.mul(world,view),projection);
+    auto finish = [&]() {
+        if (!shader) return;
+        api.unvao();
+        for (int j=units-1; j>=0; --j) {
+            if (bound[j]) {
+                api.slot(j);
+                api.untexture();
+                bound[j] = 0;
+            }
+        }
+        api.slot(0);
+        api.unprogram();
+        shader = 0;
+    };
+    for (int i=0; i<count; ++i) {
+        const Packet& item = items[i];
+        const Mesh& mesh = *item.mesh;
+        const Material& mat = *item.material;
+        const int* loc = mat.shader.loc;
+        // Raylib owns the special paths for indexed meshes, skinning, normal
+        // matrices, cubemaps and the default attributes of incomplete VAOs.
+        if (!mesh.vao || mesh.indices || mesh.bones || !mesh.vbo || !mesh.vbo[3] ||
+            !mat.shader.id || !mat.maps || !loc || loc[6]<0 || loc[10]>=0 ||
+            mat.maps[7].texture || mat.maps[8].texture || mat.maps[9].texture) {
+            finish();
+            api.source(mesh,mat,model);
+            continue;
+        }
+        if (item.resident) {
+            finish();
+            if (draw_geometry(api,pass,*item.resident,mat,world)) {
+                ++adaptive;
+                continue;
+            }
+        }
+        bool fresh = shader != mat.shader.id;
+        if (fresh) {
+            shader = mat.shader.id;
+            api.program(shader);
+            api.matrix(loc[6],vp);
+            if (loc[7]>=0) api.matrix(loc[7],view);
+            if (loc[8]>=0) api.matrix(loc[8],projection);
+            if (loc[9]>=0) api.matrix(loc[9],world);
+        }
+        for (int j=0; j<2; ++j) {
+            if (loc[12+j]<0) continue;
+            uint32_t color;
+            memcpy(&color, mat.maps[j].rgba, sizeof(color));
+            if (!fresh && colors[j]==color) continue;
+            colors[j]=color;
+            float rgba[4];
+            for (int k=0; k<4; ++k) rgba[k] = mat.maps[j].rgba[k]/255.f;
+            api.uniform(loc[12+j],rgba,3,1);
+        }
+        for (int j=0; j<units; ++j) {
+            unsigned tex = mat.maps[j].texture;
+            if (tex != bound[j]) {
+                api.slot(j);
+                if (tex) api.texture(tex);
+                else api.untexture();
+            }
+            if (tex && (fresh || !bound[j]) && loc[15+j]>=0)
+                api.uniform(loc[15+j], &j, 4, 1);
+            bound[j] = tex;
+        }
+        api.vao(mesh.vao);
+        api.arrays(0,mesh.vertices);
+    }
+    finish();
+    return adaptive;
 }
 
 // All boxes and ranges live in one immutable city table. A query contains

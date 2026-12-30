@@ -901,6 +901,51 @@ class TrafficProc:
         state[POSITION[0]], state[POSITION[1]], state[SYNC.index("h")] = pose
         return tuple(state)
 
+    def _partition(self, cars, borders, kills, adds, ghosts):
+        """One ordered pass assigns junctions and emits handoffs and read-only copies together."""
+        import bisect
+        tr = self.tr
+        edges = (-math.inf, *borders, math.inf)
+        counts = [0] * self.n
+        margin = shards.MARGIN + tr.APPR
+        hysteresis = shards.HYST
+        network = tr.w.edges
+        for c in cars:
+            u, x = c.uid, c.x
+            old = self.owner.get(u, 0)
+            wi = old
+            if not (edges[old] - hysteresis <= x < edges[old+1] + hysteresis):
+                wi = bisect.bisect_left(borders, x)
+            # Competing approaches use one graph anchor, even across short links.
+            edge = network[c.e]
+            node = None
+            if c.claim:
+                node = c.claim[1]
+            elif edge["len"] - c.s <= tr.APPR:
+                end = edge["b"] if c.d == 1 else edge["a"]
+                if end in tr.junctions:
+                    node = end
+            if node is not None:
+                root = tr.junction_complex.get(node, node)
+                anchor = network[tr._node_edges[root][0]]
+                ax = anchor["pts"][0 if anchor["a"] == root else -1][0]
+                if abs(x - ax) <= tr.APPR:
+                    wi = bisect.bisect_right(borders, ax)
+            counts[wi] += 1
+            state = None
+            if wi != old:
+                state = (u, self._snapshot(c))
+                kills[old].add(u)
+                adds[wi].append(state)
+                self.owner[u] = wi
+                self.handoffs += 1
+            for other in range(self.n):
+                if other != wi and edges[other]-margin <= x <= edges[other+1]+margin:
+                    if state is None:
+                        state = (u, self._snapshot(c))
+                    ghosts[other].append(state)
+        return counts
+
     def step(self, dt, fx, fy, bodies, peds, walker):
         """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
         if not self.ok:
@@ -1103,44 +1148,17 @@ class TrafficProc:
         ghosts = [[] for _ in ws]
         if n > 1:
             self.frame_i += 1
-            xs = np.fromiter((c.x for c in cars), float, len(cars))
-            own = np.fromiter((self.owner.get(c.uid, 0) for c in cars), np.int32, len(cars))
             if self.frame_i % 5 == 1:
-                reb_xs = xs
+                reb_xs = np.fromiter((c.x for c in cars), float, len(cars))
                 if PEDS_ON and self.pproxy:
                     pxs = np.fromiter((p.x for p in self.pproxy.values() if p.remote), float)
                     if len(pxs):
-                        reb_xs = np.concatenate((xs, pxs))
+                        reb_xs = np.concatenate((reb_xs, pxs))
                 weights = (0.45, 0.55) if n == 2 else None
                 self.sh.rebalance(reb_xs, weights=weights)
                 self._update_shares(fx, fy)
             edges_t = tuple(float(e) for e in self.sh.edges)
-            new = self.sh.assign(xs, own)
-            # Put competing approaches under one authority near the stop line.
-            # Use a common graph anchor even for short links in a signal complex.
-            for i, c in enumerate(cars):
-                e = tr.w.edges[c.e]
-                if c.claim:
-                    node = c.claim[1]
-                elif e["len"] - c.s <= tr.APPR:
-                    node = e["b"] if c.d == 1 else e["a"]
-                    if node not in tr.junctions:
-                        continue
-                else:
-                    continue
-                root = tr.junction_complex.get(node, node)
-                anchor = tr.w.edges[tr._node_edges[root][0]]
-                ax = anchor["pts"][0 if anchor["a"] == root else -1][0]
-                if abs(xs[i] - ax) <= tr.APPR:
-                    new[i] = _assign1(edges_t, ax)
-            for i in np.nonzero(new != own)[0].tolist():          # across a border: the car moves to the next worker
-                c, u = cars[i], cars[i].uid
-                kills[int(own[i])].add(u)
-                adds[int(new[i])].append((u, self._snapshot(c)))
-                self.owner[u] = int(new[i])
-                self.handoffs += 1
-            for wi, idx in enumerate(self.sh.ghost_for(xs, new, extra=tr.APPR)):
-                ghosts[wi] = [(cars[i].uid, self._snapshot(cars[i])) for i in idx]
+            counts = self._partition(cars, edges_t, kills, adds, ghosts)
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
         edges_f = edges_t if n > 1 else ()
         fmsg = self.fleet.dispatch(sim, (lambda x: _assign1(edges_f, x)) if n > 1 else (lambda x: 0))
@@ -1183,7 +1201,6 @@ class TrafficProc:
             if wi is not None:
                 ws[wi].pokes.append((u, field, value))
         self.pokes = []
-        counts = np.bincount(new, minlength=n).tolist() if n > 1 else None
         room = max(0, tr.target - len(cars)) if n > 1 else 0               # free places in the whole target, spawned by the ring's shares
         edges = (-math.inf, *edges_f, math.inf)
         base = {"travel": getattr(tr, "travel", None), "dt": dt, "fx": fx, "fy": fy, "aggro": getattr(sim, "aggro", 1),

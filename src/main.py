@@ -797,6 +797,24 @@ def _auto_mp(a):
     return None
 
 
+def warm_street_cast():
+    """Build the CPU-only models used by ambient characters that skip the ordinary pedestrian pool."""
+    import heromesh
+    import mowart
+    from sandboxes.activities.ajvar import city
+
+    for arch in city.crew():
+        key = characterart.own_model(arch)
+        if key:
+            heromesh.rig(key)
+            for level in (1, 2, 3):
+                heromesh.model(key, level)
+    for role in ("Rabotnik", "Parkingar"):
+        key = characterart.own_model(vehicles.PED_IDS.index(role))
+        heromesh.rig(key)
+        mowart.groundskeeper(key)
+
+
 def warm_startup_models(renderer, cfg, loader, loading):
     """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
     renderer.BUILD_BUDGET = 10 ** 9
@@ -1201,8 +1219,9 @@ def main():
             loader.draw()
 
     from renderer_v2 import irradiance
-    with ThreadPoolExecutor(1, thread_name_prefix="sky-light") as lighting:
-        sky_light = lighting.submit(irradiance.inputs, world)
+    with ThreadPoolExecutor(2, thread_name_prefix="city-prep") as prep:
+        sky_light = prep.submit(irradiance.inputs, world)
+        cast = None if a.demo or a.mp_host or a.mp_join else prep.submit(warm_street_cast)
         loader.background["Осветлување на небото"] = sky_light, time.time()
         roots = loading_task(
             lambda: renderer.farview.root_arrays(
@@ -1230,6 +1249,8 @@ def main():
             except RuntimeError as exc:
                 log(f"[load] sky lighting CPU fallback: {exc}")
                 present.reflections.install_sky(*load_while_drawing(lambda: irradiance.project(*sky_inputs)))
+        if cast is not None:
+            load_while_drawing(cast.result)
         del sky_inputs, sky_light
     rng = random.Random(a.seed)
     loader.begin("simulation")
@@ -3721,6 +3742,7 @@ def main():
         renderer.HIGH_PX = type(renderer).HIGH_PX / traffic_lod
         if a.test:
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
+        renderer.actor_frame = guard.run("actor_bounds", frame_native.actor_view, sim)
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if lod:
             torch = sim.kit and sim.kit.key == "torch" and sim.kit.on

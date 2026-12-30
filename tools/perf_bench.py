@@ -363,7 +363,6 @@ if a.routes:
 def _route_step(sim, i, t):
     import actors
     import vehicles
-    from geo import project
     if state.get("seg") != i:
         state["seg"] = i
         print("[route]",SEGS[i][0],flush=True)
@@ -393,7 +392,10 @@ def _route_step(sim, i, t):
                 sim.teleport(266.,152.3)
                 wk.x,wk.y,wk.h = 266.,152.3,0.
             elif i == 3:
-                sim.teleport(*project(41.9900,21.4650))
+                # Shopfront pavement by the boulevard, east along the footway.
+                # The old coordinates resolved to 13 Noemvri, 1 km from Star Aerodrom.
+                sim.teleport(2071.7,1049.1)
+                wk.h = math.atan2(1040.7-1049.1,2098.4-2071.7)
             elif i==4:
                 x,z,h,_,_ = max(sim.w.market_rows,key=lambda row:row[3])
                 sim.teleport(x,z)
@@ -447,6 +449,7 @@ def _route_step(sim, i, t):
         free,lane = max((clearance(l)-.5*abs(side-l),l) for l in lanes)
         steer = (lane-side)*.08-1.6*math.sin(c.h-h)
         return dict(throttle=1. if free>8. else 0.,steer=max(-1.,min(1.,steer)))
+    cur["walk_x"],cur["walk_z"] = sim.walker.x,sim.walker.y
     cur["inside"] = bool(sim.walker.indoor or getattr(sim.walker,"roof",None))
     return dict(move=(0. if t<4 else .18,1.),run=False)
 
@@ -521,12 +524,23 @@ M.Sim.update = _bench_sim_update
 
 # ---- Hook Guard.run & subsystem methods ----
 orig_run = M.Guard.run
+orig_guard_init = M.Guard.__init__
 errors = {}
+
+
+def guard_init(self, *args, **kw):
+    global errors
+    orig_guard_init(self, *args, **kw)
+    # Guard.part catches nested failures itself. Observing only Guard.run
+    # misses disabled render passes and silently invalidates timing runs.
+    errors = self.errors
+
+
+M.Guard.__init__ = guard_init
 
 
 def run(self, nm, fn, *x, **kw):
     t0 = time.perf_counter()
-    e0 = self.errors.get(nm, 0)
     c0 = calls["draw"]
     try:
         if a.gpu and nm in ("stream", "farprep", "sun", "nightprep", "night", "particles", "smog", "hud"):
@@ -542,8 +556,6 @@ def run(self, nm, fn, *x, **kw):
         cur[nm] = cur.get(nm, 0.0) + (time.perf_counter() - t0) * 1000
         if calls["draw"] != c0:
             cur["calls_" + nm] = cur.get("calls_" + nm, 0) + calls["draw"] - c0
-        if self.errors.get(nm, 0) != e0:
-            errors[nm] = errors.get(nm, 0) + 1
 
 
 if not a.lean:
@@ -812,6 +824,11 @@ def end_drawing():
         state["meshlet_draws"] = scene.submissions
         cur["meshlet_resident"] = len(scene.live)
         cur["meshlet_built"] = scene.uploaded
+        if not a.lean:
+            for field in ("commands", "batches"):
+                total = getattr(scene, field)
+                cur["native_"+field] = total - state.get(field, 0)
+                state[field] = total
         cur["meshlet_bytes"] = scene.resident_bytes
         cur["meshlet_hits"] = scene.cache.hits
         cur["meshlet_misses"] = scene.cache.misses
@@ -1102,7 +1119,7 @@ out = {
     "gpu_error": gpu_error,
     "gpu_hw": hw_summary,
     "gpu_hw_samples": gpu_hw_samples,
-    "errors": None if a.lean else errors,
+    "errors": errors,
     "samples": frames,
 }
 

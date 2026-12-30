@@ -1133,6 +1133,8 @@ class _FrameGrid(dict):
 
 def _cells_flat(objs, cell):
     """Flat (cx, cy) -> list spatial grid: 1 dict insert per object."""
+    if kernels is not None:
+        return kernels.SpatialGrid(objs, cell)
     g = _FrameGrid()
     g.nearby = {}
     inv = 1.0 / cell
@@ -1149,6 +1151,8 @@ def _cells_flat(objs, cell):
 
 def _near_flat(g, cx, cy):
     """Collect objects in the 3x3 neighbourhood of (cx, cy) from a flat grid."""
+    if kernels is not None:
+        return g.near(cx, cy)
     key = cx,cy
     if key in g.nearby:
         return g.nearby[key]
@@ -7482,18 +7486,11 @@ class Sim:
         if not bodies:
             return
         bgrid = _cells_flat(bodies, 20.0)
-        b_occ = set()
-        for cx_, cy_ in bgrid:
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    b_occ.add((cx_ + dx, cy_ + dy))
         rad = _RAD
         for c in list(self.traffic.cars):
             cx_, cy_ = c.x * 0.05, c.y * 0.05
             ix = int(cx_) if cx_ >= 0.0 else math.floor(cx_)
             iy = int(cy_) if cy_ >= 0.0 else math.floor(cy_)
-            if (ix, iy) not in b_occ:
-                continue
             near_ = _near_flat(bgrid, ix, iy)
             if not near_:
                 continue
@@ -7889,7 +7886,7 @@ class Sim:
                         self.walker.health = 0
                     b.dirty = True
         # body <-> body
-        pairs = kernels.body_pairs(self.bodies, _RAD) if kernels and len(self.bodies) <= 1024 else body_pairs(self.bodies)
+        pairs = kernels.body_pairs(self.bodies, _RAD) if kernels else body_pairs(self.bodies)
         for i, j in pairs:
             a, b = self.bodies[i], self.bodies[j]
             if _apart(a, a.az, b, b.az):

@@ -1,6 +1,7 @@
 {
- "binary": "33f22f20b8e2c9154fbf9d14d7000ffaa173b605",
- "pyx": "f6c31c95538ad2fe0baaa653337a8bcd3c838748",
+ "binary": "d7d7b9075b49f2fb079dccbcd65a68882af18fde",
+ "pyx": "289c55ac536ef14d05ab4257fbbd042f8da083bf",
+ "bindings": "377a2efe00c0ee854aaff5abb9ea57e222e07a7a",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
@@ -8,7 +9,8 @@
    "_settle": "67fa06f5f63997e0df460ba9ab834e72b225296d",
    "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db",
    "peds_post": "ef85a36bb1e6dbc3f8dd8663765d927854e0041b",
-   "step": "89011c29caf68ed2a1f6bebab9c50ceeea28d5fa"
+   "_partition": "57a30212d52a67207c3846979c2116a4a23b5164",
+   "step": "315958c13c8b384ab63857ce5ac5eb43706e4429"
   },
   "places": {
    "where": "b69cc6be997edef67faf0eb73c3078abdd068035",
@@ -25,11 +27,15 @@
    "draw": "971679c9c11a231732fee022361c7907a94a3a5a"
   },
   "actors_Sim": {
-   "_traffic_crashes": "0d2f5e7aa1167258a41866ed298ec83814597db7",
-   "update": "3bcacaac5d34c3396ebb5047f25e23acbca740d6",
+   "_traffic_crashes": "9bc3ad50aed8b17a6365e05c36bf63738d1ac0ee",
+   "update": "98d3d03dd59ddf9a784af9daeaf914a4c1472153",
    "_parked": "70b6582ab269335a226e77491109825984e27c29"
   },
   "actors_Traffic": {
+   "scan": "9b230041cec4a7312a618432d18712773c5d8424",
+   "_route_gap": "95d20ca66384bdc560057e88b8ff680515f6891e",
+   "_ped_gap": "46225b01c037583688622bfd5b62c0cf16b7a53f",
+   "_cross": "8f6e14414eef4dde83873bcb7bb72114a1bd2cb2",
    "update": "1bacfba42c1584725631d1247b82265d23d0fe86"
   },
   "trains": {
@@ -94,18 +100,19 @@
    "_lights": "9a0bf73d3d9fd00ef3dce5e32e676327878fbfc7"
   },
   "render": {
-   "shadow_actors": "ce7078af64019a93fac70c3684304cc00e5c3b22",
+   "shadow_actors": "44470d74705744b99fae044fbdc311deac8613c0",
    "_moving_part": "56a9ce0ae9b9eb83acb1b5148c18473b3677f82a",
    "_cached_ped": "3b49f8b7503ce0bc9bfe7ee79846ab3402366c57",
    "ped_model": "df6e59b0fe6b2cc27e2f95b11133e6e16da47c44",
    "market_tick": "8fb05ca73ef7ea5281838ff66f387f705b52b8c2",
    "_ped_visual": "cf0de80c1d31af76773c477711777e167363e98f",
    "_collect_models": "3977b8845ffa25c3deba302e0ad62c1d92c63d06",
-   "draw": "5919aa6acc2fd88f2a35fd0babc9e731c5ccac98",
+   "_submit_models": "b671b206c59b31ef795e9ae1b809c51444aa228b",
+   "draw": "111614cc067cbe4aefe06b4890b60cd78fe364fb",
    "_visible_meshes": "ca6498d088069cdee1398a92fb21b14a4d1f1baa",
    "_in": "1f47921884b4286d5c65cf28d60626fa99ec4c3c",
-   "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
-   "_draw_vehicle_models": "eab96fcd3d5fad46737ae84791d67bf3fd71c935",
+   "_actors": "00bc36370c79c085a2d304acc63fd1e9476b2ba1",
+   "_draw_vehicle_models": "36b5806a18c556bda6a04e688049a445b4dc8f31",
    "_draw_ped_models": "9cad6d0b5ac557e34798b0157ac60472f1e15dcb",
    "depth": "578b7c4218cfecb3f814640f42a9f71e1fc9e831",
    "sphere": "1db106a5682e6ae06f889d71beb7e24fba6e5a11",

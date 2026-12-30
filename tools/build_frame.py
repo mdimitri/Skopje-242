@@ -20,6 +20,7 @@ src = root / "src"
 sys.path.insert(0, str(src))
 os.environ["SK242_NATIVE"] = "0"      # a loaded extension cannot be overwritten on Windows
 import frame_native  # noqa: E402
+import frame_calls  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--windows", type=Path)
@@ -137,8 +138,13 @@ code += compile_methods("actors", "Sim", {"update":"dt", "_traffic_crashes":"", 
                         "body_pairs body_physics bump characterart clear_secs clock collide_bodies collide_static drive "
                         "escride fly kernels push_from_box settle suspension trains vehicles _cells_flat _near_flat door_point slang Body",
                         group="Sim")
-code += compile_methods("actors", "Traffic", {"update":"dt fx fy"},
-                        "Body Car TRAFFIC_PED_MODES TRAFFIC_SPEED_FACTOR _PED_R _lod_far _rank articulated_steer_limit "
+code += compile_methods("actors", "Traffic", {
+                        "update":"dt fx fy",
+                        "scan":"rng_ahead ox oy back ch_ hx hy rx ry cx cy ex ey bx_ by_ hwc hlc dx dy fwd lat angle ca sa hl width gap",
+                        "_ped_gap":"hx hy hl hw cvx cvy horizon radius dx dy rvx rvy fwd lat d",
+                        "_route_gap":"reach along offset forward x y h lateral ahead",
+                        "_cross":"horizon v hx hy hwc hlc R dx dy ch ovx ovy ospeed rvx rvy vv t px py sa hw hl g"},
+                        "Walker _corners corridor_entry Body Car TRAFFIC_PED_MODES TRAFFIC_SPEED_FACTOR _PED_R _lod_far _rank articulated_steer_limit "
                         "brake_speed follow_speed garbage lane_bounds movement_lanes parts pivot_x ride tow turn_indicator "
                         "turn_radius_factor vehicles", group="Traffic")
 code += compile_methods("trains", "Line", {"at":"s t"}, "")
@@ -146,7 +152,8 @@ code += compile_methods("pedsmooth", (), {}, "C HOLD MAX_SPEED MAX_TURN SNAP TAU
                         {"_gait":"", "smooth":"x z h dt ease dx dz step turn"})
 code += compile_methods("gl3d", (), {}, "_sun_state _wet_state _lamp_state _put ffi rl BEAM_RAYS _uniform_driver",
                         {"_sun_push":"", "_lamp_push":"", "_wet_push":"", "_put":""})
-code += compile_methods("trafficproc", "TrafficProc", {"step": "dt fx fy frame_dt", "peds_post": "fx fy d2"},
+code += compile_methods("trafficproc", "TrafficProc", {"step": "dt fx fy frame_dt", "peds_post": "fx fy d2",
+                        "_partition": "x ax margin hysteresis"},
                         "DISPATCH_MIN_S MAX_CATCHUP PEDS_ON REPLY_TIMEOUT _SETTERS _assign1 _set _state "
                         "actors np pickle shards time _glide _reckon _settle PED_BACK2 PED_OUT2")
 code += "".join(f"    module.{name} = {name}\n" for name in types)
@@ -177,12 +184,12 @@ code += compile_methods("night", "Night", lighting,
                         "clock _col rl vehicles LIGHT_CARS_STREET LIGHT_CARS time FAR_LIGHT2 BEAM_MAX2 "
                         "gl3d carbody LightMap CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
 code += compile_methods("render", ("Renderer","Frustum"),
-                        {"draw":"", "_visible_meshes":"", "_collect_models":"",
-                         "_actors":"rx0 ry0 rx1 ry1 fpx_ fpy_ fpz_ ffx ffy ffz frx frz fux fuy fuz fth ftv fkh fkv ffar dx_ dy_ dz_ zc_",
+                        {"draw":"", "_submit_models":"", "_visible_meshes":"", "_collect_models":"",
+                         "_actors":"rx0 ry0 rx1 ry1 mcx mcz far2",
                          "_draw_vehicle_models":"", "_draw_ped_models":"fpx height_px", "_moving_part":"", "shadow_actors":"x z",
                          "_in":"x z pad", "_cached_ped":"", "ped_model":"", "_ped_visual":"", "market_tick":"",
                          "depth":"x y z px py pz fx fy fz", "sphere":"x y z r px py pz dx dy dz zc xc yc"},
-                        "DETAIL_MATS Frustum LOD_PPM WIND_SWAY _gl bake bind_graphics farview fieldart grass os np carsketch "
+                        "DETAIL_MATS Frustum LOD_PPM WIND_SWAY _gl actor_view bake bind_graphics farview fieldart grass os np carsketch "
                         "heromesh WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
                         "carmesh gl3d modelpool time vehicles weaponart character_tier "
                         "civicmoves rescueart streetreactions _tumble_mat",
@@ -190,9 +197,12 @@ code += compile_methods("render", ("Renderer","Frustum"),
                          "_wheel_mat":"spin steer tx ty tz cs ss ca sa l00 l01 l02 l10 l11 l12 l20 l21 l22 "
                                       "m0 m4 m8 m12 m1 m5 m9 m13 m2 m6 m10 m14"})
 pyx = frame_native.digest((src / "_frame.pyx").read_text(encoding="utf-8"))
+bindings = frame_calls.generate()
+code += bindings
+binding_hash = frame_native.digest(bindings)
 if args.check:
     built = frame_native.read_manifest()
-    current = built.get("functions") == functions and frame_native.matches(built, binary)
+    current = built.get("bindings") == binding_hash and built.get("functions") == functions and frame_native.matches(built, binary)
     print("_frame is up to date" if current else "_frame is out of date: run tools/build_frame.py")
     sys.exit(not current)
 code += f"\nFUNCTIONS = { {module: list(names) for module, names in functions.items()} !r}\n"
@@ -208,4 +218,4 @@ built = out.with_suffix(binary.suffix)
 subprocess.run([*command, "-o", built, "-s"], cwd=out.parent, check=True)
 binary.write_bytes(built.read_bytes())
 (src / "_frame.json").write_text(json.dumps({"binary": hashlib.sha1(binary.read_bytes()).hexdigest(), "pyx": pyx,
-                                             "functions": functions}, indent=1) + "\n", encoding="utf-8")
+                                             "bindings": binding_hash, "functions": functions}, indent=1) + "\n", encoding="utf-8")

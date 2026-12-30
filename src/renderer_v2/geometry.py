@@ -26,6 +26,8 @@ def library():
     lib.free_geometry.restype = None
     lib.draw_exteriors.argtypes = [P,P,P,U,U,U]
     lib.draw_exteriors.restype = None
+    lib.draw_packets.argtypes = [P,P,P,I,P]
+    lib.draw_packets.restype = I
     lib.draw_geometry.argtypes = [P]*5
     lib.draw_geometry.restype = c.c_bool
     return lib
@@ -143,7 +145,14 @@ class Scene:
             ("glBindBufferBase",(U,U,U)),("glBindBuffer",(U,U)),("glDispatchCompute",(U,U,U)),
             ("glMemoryBarrier",(U,)),("glMultiDrawElementsIndirect",(U,U,P,I,I)),
             ("glMultiDrawElements",(U,P,U,P,I))))
+        if (ffi.sizeof("Mesh") != 120 or
+                [ffi.offsetof("Mesh",name) for name in ("indices","boneCount","vaoId","vboId")] != [56,64,104,112]):
+            raise RuntimeError("unsupported mesh layout")
+        functions.extend(int(ffi.cast("uintptr_t",ffi.addressof(RL.rl,name)))
+                         for name in ("rlDrawVertexArray","DrawMesh","rlGetMatrixTransform","rlIsStereoRenderEnabled"))
         self.api = (P*len(functions))(*functions)
+        self.packets = lib.draw_packets
+        self.commands = self.batches = 0
         program = compile_kernel(name="geometry.comp")
         self.pipeline = (I*5)(program,0,RL.rlGetLocationUniform(program,b"vp"),
                                RL.rlGetLocationUniform(program,b"limits"),0)

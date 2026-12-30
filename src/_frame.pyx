@@ -229,49 +229,199 @@ def beam_boxes(double ax, double az, double back, const double[::1] dx, const do
             hit[i] = best
 
 
+from cpython.mem cimport PyMem_Calloc, PyMem_Malloc, PyMem_Free
+from libc.math cimport floor, isfinite, NAN
+from libc.stdint cimport uint32_t
+
+cdef struct Bucket:
+    int x, z, head
+
 cdef struct Body:
     double x, y, radius
-    int cx, cy
+    int cx, cy, link
     bint awake
 
 
+cdef class SpatialGrid:
+    """Immutable cell membership for one physics step. The actor references remain live."""
+    cdef Bucket* table
+    cdef Body* data
+    cdef int mask
+    cdef object actors
+    cdef dict cache
+
+    cdef inline int slot(self, int x, int z) noexcept nogil:
+        cdef uint32_t h = (<uint32_t>x * <uint32_t>73856093) ^ (<uint32_t>z * <uint32_t>19349663)
+        cdef int k = h & self.mask
+        while self.table[k].head and (self.table[k].x != x or self.table[k].z != z):
+            k = (k + 1) & self.mask
+        return k
+
+    def __cinit__(self, objects, double cell, radii=None):
+        cdef int i, k, n = len(objects), cap = 8
+        cdef double inv = 1. / cell
+        cdef Body* a
+        while cap < n * 2:
+            cap *= 2
+        self.mask = cap - 1
+        self.actors = tuple(objects)
+        self.cache = {}
+        self.table = <Bucket*>PyMem_Calloc(cap, sizeof(Bucket))
+        self.data = <Body*>PyMem_Malloc((n+1)*sizeof(Body))
+        if self.table == NULL or self.data == NULL:
+            raise MemoryError()
+        # Prepend in reverse order. Zero is the end marker. Equal-cell contacts
+        # must reach the solver in source order, independent of hash collisions.
+        for i in range(n,0,-1):
+            car = self.actors[i-1]
+            a = &self.data[i]
+            a.x, a.y = car.x, car.y
+            if radii is None:
+                a.cx, a.cy = <int>floor(a.x*inv), <int>floor(a.y*inv)
+            else:
+                a.cx, a.cy = <int>floor(a.x/cell), <int>floor(a.y/cell)
+                a.radius = radii[car.kind]
+                a.awake = (getattr(car, "rest_n", 0) < 60 or car.player_car or car.ctl is not None
+                           or car.vx != 0. or car.vy != 0. or car.w != 0.)
+            k = self.slot(a.cx,a.cy)
+            a.link = self.table[k].head
+            self.table[k].x, self.table[k].z, self.table[k].head = a.cx,a.cy,i
+
+    def __dealloc__(self):
+        PyMem_Free(self.table)
+        PyMem_Free(self.data)
+
+    def near(self, int x, int z):
+        cdef int a,b,i
+        key = x,z
+        if key in self.cache:
+            return self.cache[key]
+        out = None
+        for a in range(x-1,x+2):
+            for b in range(z-1,z+2):
+                i = self.table[self.slot(a,b)].head
+                while i:
+                    if out is None:
+                        out = []
+                    out.append(self.actors[i-1])
+                    i = self.data[i].link
+        self.cache[key] = out
+        return out
+
+
 def body_pairs(bodies, radii):
-    # The active street set is small. A contiguous pass over snapshots is
-    # cheaper than 25 Python dictionary probes per awake body. Sort only
-    # overlapping neighbours in the reference grid traversal order.
-    cdef Body data[1024]
+    cdef SpatialGrid g = SpatialGrid(bodies,20.,radii)
     cdef Body *a
     cdef Body *b
-    cdef int n=len(bodies), i, j
+    cdef int n=len(bodies), i, j, x, z
     cdef double dx, dy, r
-    if n > 1024:
-        raise ValueError("use the spatial grid for larger sets")
-    for i in range(n):
-        car = bodies[i]
-        a = &data[i]
-        a.x, a.y, a.radius = car.x, car.y, radii[car.kind]
-        a.cx, a.cy = int(car.x//20), int(car.y//20)
-        a.awake = (getattr(car, "rest_n", 0) < 60 or car.player_car or car.ctl is not None
-                   or car.vx != 0. or car.vy != 0. or car.w != 0.)
     out = []
-    for i in range(n):
-        a = &data[i]
+    for i in range(1,n+1):
+        a = &g.data[i]
         if not a.awake:
             continue
-        hits = []
-        for j in range(n):
-            b = &data[j]
-            if j == i or (j < i and b.awake):
-                continue
-            if abs(a.cx-b.cx) > 2 or abs(a.cy-b.cy) > 2:
-                continue
-            dx, dy, r = a.x-b.x, a.y-b.y, a.radius+b.radius
-            if dx*dx + dy*dy < r*r:
-                hits.append((b.cx,b.cy,j))
-        hits.sort()
-        for _, _, j in hits:
-            out.append((i,j) if i < j else (j,i))
+        for x in range(a.cx-2,a.cx+3):
+            for z in range(a.cy-2,a.cy+3):
+                j = g.table[g.slot(x,z)].head
+                while j:
+                    b = &g.data[j]
+                    if j > i or (j < i and not b.awake):
+                        dx, dy, r = a.x-b.x, a.y-b.y, a.radius+b.radius
+                        if dx*dx + dy*dy < r*r:
+                            out.append((i-1,j-1) if i < j else (j-1,i-1))
+                    j = b.link
     return out
+
+
+cdef struct Position:
+    double x, z, y
+
+
+cdef class ActorView:
+    """Dense double precision bounds for all views of a tick. Order is the simulation order."""
+    cdef Position* positions
+    cdef Py_ssize_t ends[3]
+    cdef tuple actors
+    cdef readonly dict transforms
+
+    def __cinit__(self, cars, bodies, peds):
+        cdef Py_ssize_t i, n
+        cdef Position* row
+        self.actors = (*cars, *bodies, *peds)
+        self.transforms = {}
+        n = len(self.actors)
+        self.ends[0], self.ends[1], self.ends[2] = len(cars), len(cars)+len(bodies), n
+        self.positions = <Position*>PyMem_Malloc((n+1)*sizeof(Position))
+        if self.positions == NULL:
+            raise MemoryError()
+        for i in range(n):
+            obj = self.actors[i]
+            row = &self.positions[i]
+            row.x, row.z = obj.x, obj.y
+            y = obj.az if self.ends[0] <= i < self.ends[1] else getattr(obj, "gz", None)
+            row.y = y if y is not None else NAN
+
+    def __dealloc__(self):
+        PyMem_Free(self.positions)
+
+    def casters(self, double x, double z):
+        cdef Py_ssize_t i = 0
+        cdef int kind
+        cdef double dx, dz, r2
+        cdef list group
+        result = [], [], []
+        for kind in range(3):
+            group = result[kind]
+            r2 = 12100. if kind == 2 else 22500.
+            while i < self.ends[kind]:
+                dx, dz = self.positions[i].x-x, self.positions[i].z-z
+                if dx*dx+dz*dz <= r2:
+                    group.append(self.actors[i])
+                i += 1
+        return result
+
+    def visible(self, rect, fr, hidden, double far2, ground):
+        cdef double x0,z0,x1,z1,cx,cz,dx,dy,dz,d
+        cdef double px,py,pz,fx,fy,fz,rx,rz,ux,uy,uz,th,tv,kh,kv,far
+        cdef Py_ssize_t i = 0
+        cdef int kind
+        cdef Position* p
+        cdef list group
+        x0,z0,x1,z1 = rect
+        cx,cz = (x0+x1)*.5, (z0+z1)*.5
+        x0 -= 6.
+        z0 -= 6.
+        x1 += 6.
+        z1 += 6.
+        if fr is not None:
+            px,py,pz = fr.p
+            fx,fy,fz = fr.f
+            rx,rz = fr.r[0],fr.r[2]
+            ux,uy,uz = fr.u
+            th,tv,kh,kv,far = fr.th,fr.tv,10.*fr.kh,10.*fr.kv,fr.far+10.
+        result = [], [], []
+        for kind in range(3):
+            group = result[kind]
+            while i < self.ends[kind]:
+                p = &self.positions[i]
+                i += 1
+                if not (x0 < p.x < x1 and z0 < p.z < z1):
+                    continue
+                if kind == 2 and (p.x-cx)*(p.x-cx)+(p.z-cz)*(p.z-cz) >= far2:
+                    actor = self.actors[i-1]
+                    if actor.mode not in ("dead", "ko", "fight") and actor.down_t <= 0.:
+                        continue
+                if not isfinite(p.y):
+                    p.y = ground(p.x,p.z)
+                if fr is not None and (kind != 1 or self.actors[i-1] is not hidden):
+                    dx,dy,dz = p.x-px, p.y+2.-py, p.z-pz
+                    d = dx*fx + dy*fy + dz*fz
+                    if d < -10. or d > far or fabs(dx*rx+dz*rz)-d*th > kh:
+                        continue
+                    if fabs(dx*ux+dy*uy+dz*uz)-d*tv > kv:
+                        continue
+                group.append((self.actors[i-1], p.y))
+        return result
 
 
 # Win64 passes these aggregates by value. Opaque raylib structures are
@@ -290,6 +440,12 @@ ctypedef struct Material:
     uint64_t data[3]
 ctypedef struct Matrix:
     float m[16]
+
+
+ctypedef struct Packet:
+    Mesh* mesh
+    Material* material
+    void* resident
 
 
 cdef class Draw:
@@ -335,6 +491,7 @@ cdef class Draw:
     cdef bint batch_motion
     cdef object scene
     cdef cbool (*draw_geometry)(void*,void*,void*,Material*,Matrix*) noexcept
+    cdef int (*draw_packets)(void*,void*,Packet*,int,Matrix*) noexcept
     cdef void *gl_calls
     cdef void *pipeline
 
@@ -393,10 +550,27 @@ cdef class Draw:
             data = self.ffi.new("float[]",values)
             self.set_values(sh,slot,<void*><uintptr_t>self.ffi.cast("uintptr_t",data),kind,count)
 
+    # These are the innermost calls of procedural and HUD geometry. Releasing
+    # the interpreter on each vertex lets unrelated jobs interrupt a single quad.
+    def vertex3f(self, float x, float y, float z):
+        self.vertex(x,y,z)
+
+    def vertex2f(self, float x, float y):
+        self.point(x,y)
+
+    def tex_coord(self, float u, float v):
+        self.uv(u,v)
+
+    def color4ub(self, unsigned char r, unsigned char g, unsigned char b, unsigned char a):
+        self.color(r,g,b,a)
+
     def bind_geometry(self, scene):
         import ctypes
         self.scene = scene
+        self.draw_packets = NULL
         if scene is not None:
+            if getattr(scene,"packets",None) is not None:
+                self.draw_packets = <int (*)(void*,void*,Packet*,int,Matrix*) noexcept><uintptr_t>ctypes.cast(scene.packets,ctypes.c_void_p).value
             self.gl_calls = <void*><uintptr_t>ctypes.addressof(scene.api)
             self.pipeline = <void*><uintptr_t>ctypes.addressof(scene.pipeline)
             self.draw_geometry = <cbool (*)(void*,void*,void*,Material*,Matrix*) noexcept><uintptr_t>ctypes.cast(scene.draw,ctypes.c_void_p).value
@@ -511,8 +685,19 @@ cdef class Draw:
         cdef Material *mat = <Material*>self.ptr(material)
         cdef Matrix *pose = <Matrix*>self.ptr(transform)
         cdef Matrix prev
+        cdef Packet item
         cdef unsigned int vao, current_vbo
         cdef int value, kind
+        if self.batch_motion and self.draw_packets != NULL and deform < 0:
+            self.packet(&item,mesh,mat)
+            if loc >= 0:
+                self.previous(mat.shader, loc, (<Matrix*>self.ptr(old))[0])
+            value = 2 if loc >= 0 else 1
+            if self.active_buffers != value:
+                self.targets(value)
+                self.active_buffers = value
+            self.replay(&item,1,pose)
+            return
         if loc >= 0:
             prev = (<Matrix*>self.ptr(old))[0]
             if deform >= 0:
@@ -546,19 +731,48 @@ cdef class Draw:
                 self.draw_mesh(m[0], mat[0], pose[0])
         self.calls += 1
 
+    cdef void packet(self, Packet *item, object mesh, Material *mat) except *:
+        item.mesh = <Mesh*>self.ptr(mesh)
+        item.material = mat
+        item.resident = NULL
+        if mesh.vertexCount >= 9216:
+            vao = mesh.vaoId
+            record = self.scene.addresses.get(vao)
+            if record is None:
+                self.scene.request(vao)
+            else:
+                item.resident = <void*><uintptr_t>record
+
+    cdef void replay(self, Packet *items, int count, Matrix *pose) except *:
+        cdef int adaptive_count = self.draw_packets(self.gl_calls,self.pipeline,items,count,pose)
+        self.scene.submissions += adaptive_count
+        self.scene.commands += count
+        self.scene.batches += 1
+        self.calls += count
+
     def meshes(self, list models, ident):
         cdef Matrix pose = (<Matrix*>self.ptr(ident))[0]
-        cdef Mesh *m
+        cdef Packet items[128]
+        cdef int n = 0
         cdef Material *mat
         if self.active_buffers != 1:
             self.targets(1)
             self.active_buffers = 1
         for model in models:
-            m = <Mesh*>self.ptr(model.meshes[0])
+            mesh = model.meshes[0]
             mat = <Material*>self.ptr(model.materials[0])
-            if not self.adaptive(model.meshes[0],mat,&pose):
-                self.draw_mesh(m[0], mat[0], pose)
-            self.calls += 1
+            if self.draw_packets == NULL:
+                if not self.adaptive(mesh,mat,&pose):
+                    self.draw_mesh((<Mesh*>self.ptr(mesh))[0], mat[0], pose)
+                self.calls += 1
+                continue
+            self.packet(&items[n],mesh,mat)
+            n += 1
+            if n == 128:
+                self.replay(items,n,&pose)
+                n = 0
+        if n:
+            self.replay(items,n,&pose)
 
     def mm_disc(self, tuple ring, double x, double y, double radius, double u, double v, double du, double dv):
         cdef int i

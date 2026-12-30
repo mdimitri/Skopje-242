@@ -75,8 +75,23 @@ def _uniform_setter(wrapped, raw):
 
 if os.environ.get("SK242_FASTRL", "1") != "0":
     _install()
-    pyray.set_shader_value = _uniform_setter(pyray.set_shader_value, lib.SetShaderValue)
-    pyray.set_shader_value_v = _uniform_setter(pyray.set_shader_value_v, lib.SetShaderValueV)
+    from frame_native import bind_graphics
+    _driver = bind_graphics(raylib)
+    if _driver and hasattr(_driver, "vertex3f"):
+        for _name, _fn in (("rlVertex3f", _driver.vertex3f), ("rlVertex2f", _driver.vertex2f),
+                           ("rlColor4ub", _driver.color4ub), ("rlTexCoord2f", _driver.tex_coord)):
+            setattr(raylib, _name, _fn)
+            setattr(pyray, pyray._underscore(_name), _fn)
+
+    from frame_native import kernels
+    if os.name == "nt" and _driver and hasattr(kernels, "FrameCalls") and os.environ.get("SK242_FRAME_CALLS", "1") != "0":
+        for _name, _fn in kernels.FrameCalls().bind(raylib).items():
+            setattr(raylib, _name, _fn)
+            _alias = pyray._underscore(_name)
+            if getattr(pyray, _alias, None) is getattr(lib, _name):
+                setattr(pyray, _alias, _fn)
+    pyray.set_shader_value = _uniform_setter(pyray.set_shader_value, raylib.SetShaderValue)
+    pyray.set_shader_value_v = _uniform_setter(pyray.set_shader_value_v, raylib.SetShaderValueV)
 
 
 # ---------------------------------------------------------------------------- the loading screen: draw calls that keep the interpreter

@@ -28,7 +28,7 @@ import heromesh
 import fx
 import gl3d
 import renderer_v2
-from frame_native import bind_graphics, install
+from frame_native import actor_view, bind_graphics, install
 import grass
 import farview
 import litterbins
@@ -767,11 +767,9 @@ class Renderer:
         retained = {key:(mesh,M) for key,(vao,g,mesh,M) in getattr(motion,"parts",{}).items()
                     if LIVE.get(vao) is g}
         roots = {}
-        job = getattr(getattr(sim, "pajak", None), "job", None)
-        cargo = (job.car,) if job and job.working and job.car not in sim.bodies else ()
-        for c in chain(sim.traffic.cars,sim.bodies,cargo):
-            if (c.x-x)**2+(c.y-z)**2 > 150**2:
-                continue
+        snapshot = getattr(self, "actor_frame", None) or actor_view(sim)
+        traffic, bodies, walkers = snapshot.casters(x, z)
+        for c in chain(traffic, bodies):
             key = ("car",id(c))
             old = retained.get(key)
             model = getattr(c,"model",None) or self.car_models.get((c.kind,c.color))
@@ -786,14 +784,14 @@ class Renderer:
             if not (math.isfinite(c.pitch) and math.isfinite(c.roll)):
                 continue
             M = _rigid_mat(c.x,y+getattr(susp,"z",0.),c.y,c.h,c.pitch+getattr(susp,"p",0.),c.roll+getattr(susp,"r",0.))
+            if susp is None:
+                snapshot.transforms[id(c)] = M
             if old:
                 roots[id(c)] = (old[1],M)
             mesh = old[0] if old else model.meshes[0]
             proxy = gl3d.SHADOW_PROXY.get(mesh.vaoId)
             yield (proxy.meshes[0] if proxy is not None else mesh), M
-        for p in sim.peds.list:
-            if (p.x-x)**2+(p.y-z)**2 > 110**2:
-                continue
+        for p in walkers:
             old = retained.get(("ped",id(p)))
             cached = self.ped_models.get((p.arch,0,12,0,1))
             if not old and not cached:
@@ -1463,6 +1461,19 @@ class Renderer:
         self.farview.prepare(fk, fr, self.view_far - 20, self.st.meshes,
                              fade_width=2700. if self.heli_view else farview.FADE)
 
+    def _submit_models(self, models, ident):
+        if not models:
+            return
+        drv = bind_graphics(RL)
+        if drv and all(m.meshCount == 1 for m in models):
+            drv.meshes(models, ident)
+            return
+        for m in models:
+            if m.meshCount == 1:
+                RL.DrawMesh(m.meshes[0], m.materials[0], ident)
+            else:
+                RL.DrawModel(m, ZERO, 1., WHITE)
+
     def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None, mirror=False):
         self._built = 0
         self._hidden_car = hidden_car
@@ -1535,6 +1546,7 @@ class Renderer:
                 ident = getattr(self, "_ident", None)
                 if ident is None:
                     ident = self._ident = rl.matrix_identity()
+                terrain = []
                 for cx in range(x0, x1 + 1):
                     for cy in range(y0, y1 + 1):
                         k_ = (cx, cy)
@@ -1542,13 +1554,11 @@ class Renderer:
                         if gm is not None:
                             sp = gsph.get(k_)
                             if sp is None or fr_sphere(*sp):
-                                if gm.meshCount == 1:
-                                    draw_mesh(gm.meshes[0], gm.materials[0], ident)
-                                else:
-                                    draw_model(gm, ZERO, 1.0, WHITE)
+                                terrain.append(gm)
                                 drawn += 1
                         else:
                             missing = True
+                self._submit_models(terrain, ident)
             if missing or far_overview:                    # the coarse whole-city model is only seen where a chunk is not baked yet
                 self._overview(far_overview)
             visible = self._visible_meshes(st, fr, self.mesh_rect or rect) if lod and show_meshes else ()
@@ -1592,25 +1602,8 @@ class Renderer:
                     nm += 1
                     e[1] = st_frame
                 # Material-sorted front-to-back submission minimizes state switches and maximizes Early-Z
-                drv = bind_graphics(RL)
-                if drv and hasattr(drv, "meshes"):
-                    for lst in by_mat.values():
-                        single = [m for m in lst if m.meshCount == 1]
-                        if len(single) == len(lst):
-                            drv.meshes(lst, ident)
-                        else:
-                            for m in lst:
-                                if m.meshCount == 1:
-                                    draw_mesh(m.meshes[0], m.materials[0], ident)
-                                else:
-                                    draw_model(m, ZERO, 1.0, WHITE)
-                else:
-                    for lst in by_mat.values():
-                        for m in lst:
-                            if m.meshCount == 1:
-                                draw_mesh(m.meshes[0], m.materials[0], ident)
-                            else:
-                                draw_model(m, ZERO, 1.0, WHITE)
+                for group in by_mat.values():
+                    self._submit_models(group, ident)
                 if transitions or buildings:
                     from renderer_v2.streaming import sweep_band, SWEEP_SECONDS
                     now = time.perf_counter()
@@ -1684,11 +1677,7 @@ class Renderer:
                 if decals and not mirror:
                     rl.rl_draw_render_batch_active()
                     rl.rl_disable_depth_mask()
-                    for m in decals:
-                        if m.meshCount == 1:
-                            draw_mesh(m.meshes[0], m.materials[0], ident)
-                        else:
-                            draw_model(m, ZERO, 1.0, WHITE)
+                    self._submit_models(decals, ident)
                     rl.rl_draw_render_batch_active()
                     rl.rl_enable_depth_mask()
             self.drawn_meshes = nm
@@ -2285,15 +2274,11 @@ class Renderer:
                     self._stairs_m = gl3d.stairs_model(st_)
                 if self._stairs_m is not None:
                     rl.draw_model(self._stairs_m, V3(0, 0, 0), 1.0, WHITE)
-        # Fast inline rect + frustum cull parameters for dense actor loops
         rx0, ry0, rx1, ry1 = rect[0] - 6.0, rect[1] - 6.0, rect[2] + 6.0, rect[3] + 6.0
-        fr = self.frustum
-        if fr is not None:
-            fpx_, fpy_, fpz_ = fr.p
-            ffx, ffy, ffz = fr.f
-            frx, _, frz = fr.r
-            fux, fuy, fuz = fr.u
-            fth, ftv, fkh, fkv, ffar = fr.th, fr.tv, fr.kh * 10.0, fr.kv * 10.0, fr.far + 10.0
+        far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
+        mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
+        snapshot = getattr(self, "actor_frame", None) or actor_view(sim)
+        traffic, bodies, walkers = snapshot.visible(rect, self.frustum, self._hidden_car, far2, w.ground_y)
         # cars
         cars, doors, trailers, bus_bends, indicators = [], [], [], {}, {}
         player = sim.car if sim.mode == "car" else None
@@ -2304,20 +2289,8 @@ class Renderer:
         self._shadow_car = id(player) if player is not None and self._near(player.x, player.y) else None
         dims = vehicles.DIMS
         car_models = self.car_models
-        for c in sim.traffic.cars:
+        for c, cgz in traffic:
             cx_, cy_ = c.x, c.y
-            if not (rx0 < cx_ < rx1 and ry0 < cy_ < ry1):
-                continue
-            cgz = c.gz
-            if fr is not None:
-                dx_, dy_, dz_ = cx_ - fpx_, (cgz if cgz == cgz else w.ground_y(cx_, cy_)) + 2.0 - fpy_, cy_ - fpz_
-                zc_ = dx_ * ffx + dy_ * ffy + dz_ * ffz
-                if zc_ < -10.0 or zc_ > ffar:
-                    continue
-                if abs(dx_ * frx + dz_ * frz) - zc_ * fth > fkh:
-                    continue
-                if abs(dx_ * fux + dy_ * fuy + dz_ * fuz) - zc_ * ftv > fkv:
-                    continue
             cm_ = car_models.get((c.kind, c.color))
             if cm_ is not None and len(car_models) > int(self._CAR_CACHE_MAX * 0.75):
                 car_models.move_to_end((c.kind, c.color))
@@ -2333,27 +2306,12 @@ class Renderer:
                 d_ = dims[c.kind]
                 sh.append((cx_, cy_, c.h, d_[0] * 0.5, d_[1] * 0.5, 70, cgz, d_[4]))
         tow = getattr(getattr(sim, "pajak", None), "job", None)
-        bodies = sim.bodies
-        if tow and tow.working and tow.car not in bodies:
-            bodies = [*bodies, tow.car]
-        for b in bodies:
+        for b, gy in bodies:
             bx_, by_ = b.x, b.y
-            if not (rx0 < bx_ < rx1 and ry0 < by_ < ry1):
-                continue
-            gy = b.az if b.az is not None else w.ground_y(bx_, by_)
             if b is self._hidden_car:
                 d_ = dims[b.kind]
                 sh.append((bx_, by_, b.h, d_[0] * 0.5, d_[1] * 0.5, 80, gy, d_[4]))
                 continue
-            if fr is not None:
-                dx_, dy_, dz_ = bx_ - fpx_, gy + 2.0 - fpy_, by_ - fpz_
-                zc_ = dx_ * ffx + dy_ * ffy + dz_ * ffz
-                if zc_ < -10.0 or zc_ > ffar:
-                    continue
-                if abs(dx_ * frx + dz_ * frz) - zc_ * fth > fkh:
-                    continue
-                if abs(dx_ * fux + dy_ * fuy + dz_ * fuz) - zc_ * ftv > fkv:
-                    continue
             tint = WHITE if not b.exploded else rl.Color(70, 70, 70, 255)
             fd_ = getattr(b, "fade", 1.0)
             if fd_ < 1.0:                                  # a wreck / finished crew truck fading away
@@ -2396,29 +2354,13 @@ class Renderer:
                 sh.append((x, z, h, 0.14, 0.24, 60, gy, 1.75))
         hose_crew = {id(c): c for j in getattr(getattr(sim, "services", None), "jobs", ())
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
-        far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
-        mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
         patients = {id(j.target): j for j in getattr(getattr(sim, "services", None), "jobs", ())
                     if j.kind == "amb" and j.state == "treat"}
-        for p in sim.peds.list:
+        for p, pg in walkers:
             patient = patients.get(id(p))
             if patient and rescueart.flash(patient):
                 continue
             px_, py_ = p.x, p.y
-            if not (rx0 < px_ < rx1 and ry0 < py_ < ry1):
-                continue
-            if (px_ - mcx) ** 2 + (py_ - mcz) ** 2 >= far2 and p.mode not in ("dead", "ko", "fight") and p.down_t <= 0.0:
-                continue
-            pg = p.gz if p.gz is not None else w.ground_y(px_, py_)
-            if fr is not None:
-                dx_, dy_, dz_ = px_ - fpx_, pg + 2.0 - fpy_, py_ - fpz_
-                zc_ = dx_ * ffx + dy_ * ffy + dz_ * ffz
-                if zc_ < -10.0 or zc_ > ffar:
-                    continue
-                if abs(dx_ * frx + dz_ * frz) - zc_ * fth > fkh:
-                    continue
-                if abs(dx_ * fux + dy_ * fuy + dz_ * fuz) - zc_ * ftv > fkv:
-                    continue
             if True:
                 if p.mode in ("dead", "air"):
                     frame, y = 2, p.hy
@@ -2934,6 +2876,7 @@ class Renderer:
         draw_mesh = RL.DrawMesh
         dims = vehicles.DIMS
         rigid_mat = _rigid_mat
+        matrices = getattr(getattr(self, "actor_frame", None), "transforms", {})
         fly_set = vehicles.FLY
         skip_lod = vehicles.BIKES | fly_set
         artic_bus = vehicles.ARTIC_BUS
@@ -2986,7 +2929,7 @@ class Renderer:
                         shared = lods_get((kind, 0)) or car_lods_get((kind, 0))
                         style = paint(kind, col, empty)
                         if shared is not None and style and shared.materials[0].shader.id == gl3d._gloss["sh"].id:
-                            batch.add(shared, rigid_mat(x, gy, z, h, pitch, roll), ("car", ckey), style)
+                            batch.add(shared, matrices.get(ckey) or rigid_mat(x, gy, z, h, pitch, roll), ("car", ckey), style)
                             continue
                     ml = lods_get((kind, col))
                     if ml is None:
@@ -3009,7 +2952,7 @@ class Renderer:
                 M_w = rigid_mat(x, gy, z, h, pitch, roll + susp_obj.r if kind in bikes_set else roll)
                 M = rigid_mat(x, gy + susp_obj.z, z, h, pitch + susp_obj.p, roll + susp_obj.r)
             else:
-                M = M_w = rigid_mat(x, gy, z, h, pitch, roll)
+                M = M_w = matrices.get(ckey) or rigid_mat(x, gy, z, h, pitch, roll)
             hf_ = None
             if kind in fly_set:                             # helicopter: the shadow falls on the ground or roof below it
                 hb_ = next((b_ for b_ in sim.bodies if id(b_) == ckey), None)
