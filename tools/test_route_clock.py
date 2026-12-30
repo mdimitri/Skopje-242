@@ -31,9 +31,16 @@ class TestClock(unittest.TestCase):
                                        clock=timing, xy=[3061.,807.], kmh=100., camera=[],
                                        cars=100, peds=100))
         flags = audit(log)["flags"]
-        for issue in ("game guard errors", "wrong Star Aerodrom location",
+        for issue in ("game guard errors", "wrong Star Aerodrom location", "camera samples missing",
+                      "main actor pass missing, duplicated or unrecorded",
                       "GTC indoor state absent", "incomplete westbound flight"):
             self.assertIn(issue, flags)
+        log["errors"] = {}
+        for f in log["samples"]:
+            f.update(main_actor_passes=1, camera=[0.]*10)
+        self.assertNotIn("main actor pass missing, duplicated or unrecorded",audit(log)["flags"])
+        log["samples"][2]["main_actor_passes"] = 0
+        self.assertIn("main actor pass missing, duplicated or unrecorded",audit(log)["flags"])
 
     def test_driver_accounts_for_approaching_traffic(self):
         car = SimpleNamespace(x=0., y=-3.25, h=0., speed=29., steer=0.)

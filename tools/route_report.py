@@ -61,8 +61,17 @@ def audit(log):
         flags.append("missing or duplicate frames")
     if log["errors"]:
         flags.append("game guard errors")
-    if log["shots"] or not log["lean"] or log["trace_workers"]:
+    if any(f.get("main_actor_passes") != 1 for f in raw):
+        flags.append("main actor pass missing, duplicated or unrecorded")
+    if log["shots"] or not log["lean"] or log["trace_workers"] or "skyline_trace" in log:
         flags.append("instrumented capture")
+    if "skyline_trace" in log:
+        if log["skyline_trace"]["preload"]:
+            flags.append("skyline arrays preloaded")
+        if any("skyline_view" not in f for f in log["samples"]):
+            flags.append("missing main-view skyline submission")
+        if any(f.get("skyline_view", {}).get("missing") for f in log["samples"]):
+            flags.append("selected skyline sites with unverified owner")
     replay = None
     if log.get("camera_track"):
         flags.append("camera replay over live simulation")
@@ -84,7 +93,7 @@ def audit(log):
         flags.append("warm-up population unrecorded")
     elif population[0] < .8 * population[1] or population[2] < .7 * population[3]:
         flags.append("population below warm-up threshold")
-    if any("camera" not in f for f in log["samples"]):
+    if any(len(f.get("camera", ())) != 10 or not all(map(math.isfinite, f["camera"])) for f in log["samples"]):
         flags.append("camera samples missing")
     if any(f.get("density") != raw[-1].get("density") for f in raw):
         flags.append("density changed")

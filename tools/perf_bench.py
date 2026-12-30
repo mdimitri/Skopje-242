@@ -54,10 +54,15 @@ ap.add_argument("--trace-workers", action="store_true", help="time each traffic 
 ap.add_argument("--camera-track", help="replay the cameras of a matching real-time route log over live gameplay, for visual diagnostics")
 ap.add_argument("--seed", type=int, default=1, help="game simulation seed (live worker scheduling still varies)")
 ap.add_argument("--jane-flight", action="store_true", help="run just the westbound Novo Lisice to Tri Biseri flight")
+ap.add_argument("--trace-skyline", action="store_true", help="trace fine building reads, publication and main-view ownership")
+ap.add_argument("--preload-skyline", help="diagnostic only: prepare the referenced route's fine skyline arrays at startup")
 ap.add_argument("--flight-qa", action="store_true", help="compare live and full-source building passes, invalidates timing")
 ap.add_argument("--lean", action="store_true", help="measure frame times without pass wrappers, GPU polling or draw counters")
 a = ap.parse_args()
 a.routes |= a.jane_flight
+a.trace_skyline |= bool(a.preload_skyline)
+if a.trace_skyline and not (a.realtime and a.routes):
+    ap.error("skyline traces require real-time routes")
 if a.realtime and not a.routes:
     ap.error("--realtime requires --routes or --jane-flight")
 if a.camera_track and not a.realtime:
@@ -173,8 +178,12 @@ if a.realtime:
 
     def _identity():
         from pathlib import Path
+        from renderer_v2.upload import NATIVE_UPLOAD
         files = [Path(a.world) / "manifest.json", Path("assets/ultra.json"),
-                 Path("src/_frame.json"), Path("tools/perf_bench.py"), Path("tools/route_clock.py")]
+                 Path("src/_frame.json"), Path("src/renderer_v2/upload.py"),
+                 Path("tools/perf_bench.py"), Path("tools/route_clock.py")]
+        if a.trace_skyline:
+            files.append(Path("tools/skyline_trace.py"))
         hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files if p.is_file()}
         if a.camera_track:
             hashes["camera_source"] = hashlib.sha256(Path(a.camera_track).read_bytes()).hexdigest()
@@ -184,7 +193,7 @@ if a.realtime:
         except (OSError, subprocess.CalledProcessError):
             revision, changes = None, None
         return dict(revision=revision, tracked_changes=bool(changes) if changes is not None else None,
-                    files=hashes, seed=a.seed, segment_s=a.seg, settle_s=a.settle,
+                    files=hashes, seed=a.seed, segment_s=a.seg, settle_s=a.settle, native_upload=NATIVE_UPLOAD,
                     python=sys.version, adaptive=os.environ.get("SK242_PERF_ADAPTIVE") == "1")
 
     identity = _identity()
@@ -801,6 +810,23 @@ if a.lean and (a.shots or a.realtime):
 
     Renderer.draw = remember_view
 
+if a.realtime:
+    from render import Renderer
+    _actor_pass = Renderer._actors
+
+    def completed_actors(view, *args, **kwargs):
+        result = _actor_pass(view, *args, **kwargs)
+        if not view._mirror:
+            cur["main_actor_passes"] = cur.get("main_actor_passes", 0) + 1
+        return result
+
+    Renderer._actors = completed_actors
+
+if a.trace_skyline:
+    from skyline_trace import SkylineTrace
+    skyline_trace = SkylineTrace(lambda: renderer_ref[0], lambda: cur, a.preload_skyline)
+    skyline_trace.install()
+
 if a.flight_qa:
     import flight_qa
     from renderer_v2.skyline_meshes import SkylineMeshes
@@ -1276,6 +1302,8 @@ if prof:
 
 os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
 out_path = os.path.join(ROOT, "logs", f"bench_{a.tag}.json")
+if a.trace_skyline:
+    out["skyline_trace"] = skyline_trace.data
 with open(out_path, "w", encoding="utf-8") as f:
     json.dump(out, f, indent=1, ensure_ascii=False)
 

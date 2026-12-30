@@ -9,22 +9,29 @@ from renderer_v2.grass_stream import GrassStream
 from types import SimpleNamespace
 
 
-def check_upload():
+def check_upload(deadline=0.):
     import gl3d
     from renderer_v2.upload import ARRAY, Upload
     rng = np.random.default_rng(42)
     streams = (rng.random((120000,3), dtype=np.float32), rng.random((120000,2), dtype=np.float32),
                rng.integers(0,256,(120000,4),dtype=np.uint8))
+    if deadline is None:
+        streams = tuple(a[::-1] for a in streams)
+    with np.testing.assert_raises(ValueError):
+        Upload((streams[0],streams[1][:-1],streams[2]))
     transfer = Upload(streams)
     assert transfer.advance(0.) is None
     transfer.cancel()
+    assert transfer.model is None and not transfer.streams and transfer.transfer is None
     transfer = Upload(streams)
-    model = transfer.advance(0.)
+    from renderer_v2 import upload
+    assert (transfer.transfer is not None) == upload.NATIVE_UPLOAD
+    model = transfer.advance(deadline)
     slices = 1
     while model is None and slices < 10:
-        model = transfer.advance(0.)
+        model = transfer.advance(deadline)
         slices += 1
-    assert slices == 6 and model.meshes[0].triangleCount == 40000
+    assert slices == (6 if deadline == 0. else 1) and model.meshes[0].triangleCount == 40000
     for i, original in zip((0,1,3), streams):
         data = np.empty_like(original)
         gl("glBindBuffer",None,U,U)(ARRAY,model.meshes[0].vboId[i])
@@ -35,7 +42,14 @@ def check_upload():
 
 
 def check():
-    check_upload()
+    from unittest.mock import patch
+    from renderer_v2 import upload
+    for native in (False,True):
+        if native and (sys.platform!="win32" or upload.kernels is None):
+            continue
+        with patch.object(upload,"NATIVE_UPLOAD",native):
+            check_upload()
+            check_upload(None)
     pos = np.array([[-.9,-.9,0],[.9,-.9,0],[0,.9,0]])
     a = City({i:(pos+[3*i,0,0],np.zeros((3,2)),np.full((3,4),255)) for i in range(2)})
     rt = rl.load_render_texture(100,100)

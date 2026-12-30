@@ -30,6 +30,34 @@ def world():
 
 
 class Paving(unittest.TestCase):
+    def test_independent_chunk_workers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        w = world()
+        w.bank = paving.sh.box(0, 0, 6, 40)
+        pos = np.array([[(x,.205,20),(x,.205,22),(x+4,.205,20)]
+                        for x in (0,8,20,42)],np.float32).reshape(-1,3)
+        arrays = pos, np.zeros((len(pos),2),np.float32), np.full((len(pos),4),255,np.uint8)
+        tufts = (np.array([[2,0,20],[20,0,20]],np.float32),)
+        expected, plants = paving.clear(w,(0,0),arrays,tufts)
+        paving.prepare_clear(w)
+        barrier = Barrier(4,timeout=10)
+
+        def check():
+            local = w._clear_shapes
+            shapes = local.area,local.bank,local.exclusion,local.tree
+            barrier.wait()
+            for _ in range(32):
+                result, filtered = paving.clear(w,(0,0),arrays,tufts)
+                for actual, ref in zip(result+filtered,expected+plants):
+                    np.testing.assert_array_equal(actual,ref)
+            return shapes
+
+        with ThreadPoolExecutor(4) as workers:
+            tasks = [workers.submit(check) for _ in range(4)]
+            for copies in zip(*(task.result() for task in tasks)):
+                self.assertEqual(len(set(map(id,copies))),4)
+
     def test_overlap_digs(self):
         w = world()
         w.qidx = []

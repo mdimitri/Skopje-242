@@ -5,6 +5,7 @@ draws the slabs, people walk on their tops, and the footpaths and kerbs the map 
 their treads are the terrain in steps of r.  `"bank": {"upper": [...], "low": [...], "walls": [...]}` the ground on both sides of a quay wall (tools/centar_quay.py)."""
 import array
 import math
+import threading
 import zlib
 
 import mapbox_earcut
@@ -256,23 +257,37 @@ def _paving_cells(w, flights):
     return tiles, np.asarray(roads, int), np.asarray(ponds, int)
 
 
+class _ClearShapes(threading.local):
+    """Keep lazy GEOS predicate indexes private to each chunk worker."""
+    def __init__(self, paved, bank, exclusion):
+        self.area = sh.from_wkb(paved)
+        self.bank = sh.from_wkb(bank)
+        self.exclusion = sh.from_wkb(exclusion)
+        self.tree = sh.STRtree(sh.get_parts(self.area))
+        sh.prepare(self.area)
+        sh.prepare(self.exclusion)
+        if self.bank is not None:
+            sh.prepare(self.bank)
+
+
 def prepare_clear(w):
-    # Both geometry sets stay fixed for the lifetime of the loaded world.
-    # Build these on the loading thread before concurrent chunk requests.
+    # Snapshot once. The square crash trace showed two concurrent contains_xy
+    # calls on the shared riverbank. Do not share its lazy index across workers.
     area = getattr(w,"paved",None)
     if area is not None:
-        w.paving_parts = sh.STRtree(sh.get_parts(area))
-        w.tuft_exclusion = sh.union_all([area,*getattr(w,"open_ground",())])
-        sh.prepare(w.tuft_exclusion)
+        exclusion = sh.union_all([area,*getattr(w,"open_ground",())])
+        w._clear_shapes = _ClearShapes(area.wkb, sh.to_wkb(getattr(w,"bank",None)), exclusion.wkb)
 
 
 def clear(w, key, arrays, tufts=None):
     """Take the map's own footpaths out of a chunk's road mesh where a square is paved -> (pos, uv, col), tufts."""
-    area = getattr(w, "paved", None)
+    shapes = getattr(w, "_clear_shapes", None)
+    area = shapes.area if shapes else getattr(w, "paved", None)
     if area is None or not area.intersects(sh.box(*np.multiply(key, w.chunk), *np.multiply(np.add(key, 1), w.chunk))):
         return arrays, tufts
     pos, uv, col = arrays
-    if (bank := getattr(w, "bank", None)) is not None and len(pos):     # these paths lay on the old slope
+    bank = shapes.bank if shapes else getattr(w, "bank", None)
+    if bank is not None and len(pos):     # these paths lay on the old slope
         t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3).mean(1)
         stay = np.repeat(~sh.contains_xy(bank, t[:, 0], t[:, 2]) | (uv[:3 * len(t):3, 0] < 0), 3)
         pos, uv, col = pos[:len(stay)][stay], uv[:len(stay)][stay], col[:len(stay)][stay]
@@ -293,7 +308,7 @@ def clear(w, key, arrays, tufts=None):
     shade = col[3 * proud, :3] / 255
     hue = [abs(shade - s * ((shade @ s) / (s @ s))[:, None]).max(1) < .009 for s in STONE]
     edge = ~level & (hue[0] | hue[1])
-    tree = getattr(w,"paving_parts",None)
+    tree = shapes.tree if shapes else None
     if tree is not None and len(first):
         ids = tree.query(sh.box(X.min(), Z.min(), X.max(), Z.max()))
         area = sh.multipolygons(tree.geometries[np.sort(ids)])
@@ -342,7 +357,7 @@ def clear(w, key, arrays, tufts=None):
                         col[3*source].repeat(3, axis=0)))
     out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate((pos, uv, col)))
     if tufts is not None:
-        exclusion = getattr(w,"tuft_exclusion",None)
+        exclusion = shapes.exclusion if shapes else None
         if exclusion is None:
             exclusion = sh.union_all([w.paved, *getattr(w,"open_ground",())])
         ok = ~sh.contains_xy(exclusion, tufts[0][:, 0], tufts[0][:, 2])

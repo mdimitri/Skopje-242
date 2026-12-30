@@ -427,6 +427,66 @@ cdef class ActorView:
 # Win64 passes these aggregates by value. Opaque raylib structures are
 # borrowed only for the duration of a call. frame_native checks their ABI.
 from libc.stdint cimport uintptr_t, uint64_t
+from cpython.time cimport perf_counter as _upload_clock
+
+
+ctypedef void (*BindVBO)(unsigned int, unsigned int) noexcept nogil
+ctypedef void (*AllocateVBO)(unsigned int, Py_ssize_t, const void*, unsigned int) noexcept nogil
+ctypedef void (*WriteVBO)(unsigned int, Py_ssize_t, Py_ssize_t, const void*) noexcept nogil
+
+
+cdef class StreamUpload:
+    """One bounded GL submission per slice, with the owner thread outside the GIL."""
+    cdef BindVBO bind
+    cdef AllocateVBO allocate
+    cdef WriteVBO write
+    cdef unsigned int handles[3]
+    cdef const unsigned char* data[3]
+    cdef Py_ssize_t lengths[3]
+    cdef Py_ssize_t block, offset
+    cdef int index
+    cdef object sources
+
+    def __init__(self, streams, Py_ssize_t block, uintptr_t bind, uintptr_t allocate, uintptr_t write):
+        if len(streams) != 3 or block <= 0 or not (bind and allocate and write):
+            raise ValueError("invalid upload descriptor")
+        self.bind = <BindVBO>bind
+        self.allocate = <AllocateVBO>allocate
+        self.write = <WriteVBO>write
+        self.sources = tuple(streams)
+        self.block, self.index, self.offset = block, 2, 0
+        for i, (handle, a) in enumerate(self.sources):
+            if not handle or not a.flags.c_contiguous or not a.nbytes:
+                raise ValueError("invalid upload stream")
+            self.handles[i] = handle
+            self.lengths[i] = a.nbytes
+            self.data[i] = <const unsigned char*><uintptr_t>a.ctypes.data
+
+    def advance(self, double deadline):
+        cdef int i
+        cdef Py_ssize_t size, length
+        # Always make progress on an expired slice. Never expose a partial VAO.
+        with nogil:
+            while self.index >= 0:
+                i = self.index
+                length = self.lengths[i]
+                self.bind(0x8892, self.handles[i])
+                if length <= self.block:
+                    self.allocate(0x8892, length, self.data[i], 0x88E4)
+                    self.index -= 1
+                else:
+                    if self.offset == 0:
+                        self.allocate(0x8892, length, NULL, 0x88E4)
+                    size = min(self.block, length - self.offset)
+                    self.write(0x8892, self.offset, size, self.data[i] + self.offset)
+                    self.offset += size
+                    if self.offset == length:
+                        self.offset = 0
+                        self.index -= 1
+                if self.index >= 0 and _upload_clock() >= deadline:
+                    break
+            self.bind(0x8892, 0)
+        return self.index < 0
 
 cdef extern from "stdbool.h":
     ctypedef bint cbool "bool"
