@@ -78,7 +78,7 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
         stamp = Path(path).stem
         try:
             source = getattr(virtual, "sources", {}).get(path)
-            if source and not allow_cook and not corner_file(ROOT,stamp,level).exists():
+            if isinstance(tier, list) and source and not allow_cook and not corner_file(ROOT,stamp,level).exists():
                 # Publish the full mesh and let the separate reduction worker
                 # replace it later without blocking the main chunk queue.
                 tier[index] = "ultra"

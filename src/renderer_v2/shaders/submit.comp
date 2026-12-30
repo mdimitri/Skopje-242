@@ -3,7 +3,12 @@
 #extension GL_ARB_shader_storage_buffer_object : require
 #extension GL_ARB_shading_language_420pack : require
 layout(local_size_x=64) in;
+#ifdef CLUSTERS
+struct Range { vec4 lo; vec4 hi; vec4 cuts; };
+uniform float focal;
+#else
 struct Range { vec4 lo; vec4 hi; };
+#endif
 layout(std430,binding=0) readonly buffer InputRanges { Range bounds[]; };
 layout(std430,binding=1) writeonly buffer Draws { uvec4 draws[]; };
 uniform int count;
@@ -21,7 +26,15 @@ void main(){
         if(center.w+center[k]+dot(abs(w+a),extent)<0. ||
            center.w-center[k]+dot(abs(w-a),extent)<0.) visible=false;
     }
-#ifdef FOREST
+#ifdef CLUSTERS
+    // Conservative projected diameter at the closest point of this cluster.
+    float depth=max(.001,center.w-dot(abs(rows[3].xyz),extent));
+    float offAxis=length(center.xy)/depth;
+    float limit=.8*depth/(max(focal,1.)*(1.+offAxis));
+    float corners=limit>=.64 ? b.cuts.w : limit>=.32 ? b.cuts.z :
+                  limit>=.16 ? b.cuts.y : limit>=.08 ? b.cuts.x : b.hi.w;
+    draws[i]=uvec4(visible ? uint(corners) : 0u,1u,uint(b.lo.w),0u);
+#elif defined(FOREST)
     draws[i]=uvec4(visible ? 12u : 0u,uint(abs(b.hi.w)),0u,uint(b.lo.w));
 #else
     draws[i]=uvec4(visible ? uint(b.hi.w) : 0u,1u,uint(b.lo.w),0u);

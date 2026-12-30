@@ -5013,10 +5013,15 @@ def set_sun(toward_sun, strength, light_vp, texel, bias, sun_col=None):
 # ------------------------------------------------------------------ ground detail (cheap: one shader, one 256² texture)
 DETAIL_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp;
+uniform mat4 mvp, matProjection;
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 void main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; wpos = vertexPosition.xz; wp = vertexPosition;
-             gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
+             gl_Position = mvp * vec4(vertexPosition, 1.0);
+             // Derive clip Z from the same eye depth as W. Independent world-space
+             // dot products lose the separation of nearby planes far from the origin.
+             if(matProjection[2][3]==-1.)
+                 gl_Position.z = matProjection[3][2]-matProjection[2][2]*gl_Position.w;
+}"""
 BUMP_FN = "#define SK242_V2\n" + """
 uniform float moonFill;
 uniform vec3 SUNL;      // unit vector towards the sun (moves with the game clock, see set_sun)
@@ -6088,9 +6093,31 @@ void main(){
   localHeight = vertexPosition.y;
   wpos = wp.xz;
   gl_Position = mvp * vec4(p, 1.0); }"""
+
+PLANT_ATLAS = """
+// Keep both trilinear levels inside the plant's tile, including oblique cards.
+vec3 plantSample(vec2 uv, vec2 size, float tile, float row, float maxLevel){
+    vec2 p = uv*size;
+    float footprint = max(length(dFdx(p)),length(dFdy(p)));
+    float level = clamp(log2(max(footprint,1.)),0.,maxLevel);
+    vec2 start = vec2(0.,row);
+    vec2 origin = start + floor((p-start)/tile)*tile;
+    float inset = exp2(level);
+    return vec3(clamp(p,origin+inset,origin+tile-inset)/size,level);
+}
+"""
+
+
 def tree_view_glsl():
     import treegen
-    return """
+    return PLANT_ATLAS + f"""
+vec3 treeSample(vec2 uv, vec2 size){{
+    float row = {treegen.CAPTURE_START*treegen.ATLAS_N}.;
+    bool capture = uv.y*size.y >= row;
+    return plantSample(uv,size,capture ? {treegen.CAPTURE_N}. : {treegen.ATLAS_N}.,
+                       capture ? row : 0.,capture ? 5. : 6.);
+}}
+""" + """
 bool edgeOnTree(vec2 uv, vec3 normal, vec3 eye){
     if(uv.y < CAPTURE_V) return false;
     float facing = abs(dot(normal.xz, normalize(eye.xz+vec2(.00001))));
@@ -6117,7 +6144,8 @@ float _treeDapple(vec3 p, vec3 L){
   return smoothstep(0.28, 0.72, _treeVn(sp * 1.4) * 0.65 + _treeVn(sp * 3.6 + vec2(4.2, 1.7)) * 0.35);
 }
 void main(){
-  vec4 base = texture(texture0, fragTexCoord);
+  vec3 sampleAt = treeSample(fragTexCoord,vec2(textureSize(texture0,0)));
+  vec4 base = textureLod(texture0,sampleAt.xy,sampleAt.z);
   if (base.a < 0.42) discard;
   if (cut < 1e7) {
     // Organic noisy clump dissolution instead of a hard horizontal razor cut
@@ -6136,7 +6164,7 @@ void main(){
   if (leafCard > 0.5 && fragTexCoord.y >= WHOLE_PLANT_V) nrm = vec3(0, 1, 0);
 
   vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
-  vec4 pbr = texture(texture1, fragTexCoord);
+  vec4 pbr = textureLod(texture1,sampleAt.xy,sampleAt.z);
   float leafTrans = leafCard > 0.5 ? pbr.b : 0.0;
   float microAO = leafCard > 0.5 ? mix(0.66, 1.04, pbr.a) : 1.0;
 

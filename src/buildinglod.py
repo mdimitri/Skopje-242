@@ -34,10 +34,10 @@ SPRITE_DISTANCE = 1200.0
 CAPTURE_SCALE = 4.0 / 3.0                    # eight transparent border pixels protect each face's mip levels
 NAMES = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
 # Camera forward, screen right and screen up for the four walls and roof.
-VIEWS = (((-1, 0, 0), (0, 0, -1), (0, 1, 0)),
-         ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
-         ((0, 0, -1), (1, 0, 0), (0, 1, 0)),
+VIEWS = (((1, 0, 0), (0, 0, 1), (0, 1, 0)),
+         ((-1, 0, 0), (0, 0, -1), (0, 1, 0)),
          ((0, 0, 1), (-1, 0, 0), (0, 1, 0)),
+         ((0, 0, -1), (1, 0, 0), (0, 1, 0)),
          ((0, -1, 0), (1, 0, 0), (0, 0, -1)))
 
 VS = """#version 330
@@ -59,9 +59,14 @@ void main(){
   if(sprite == 1){
     float r = length(high[building] - low[building]) * 0.5;
     // A sphere's tangent plane needs a slightly larger card in perspective.
-    float d = length(c - eye);
-    r *= d / sqrt(max(d*d-r*r, 0.01));
-    wp = c + r * (right * vertexPosition.x + up * vertexPosition.y);
+    vec3 delta = c-eye;
+    float depth = dot(delta,cross(up,right));
+    vec2 offset = vec2(dot(delta,right),dot(delta,up));
+    // Project the sphere's tangent bounds onto the card, including off-axis shift.
+    float den = max(depth*depth-r*r,.01);
+    vec2 extent = r*depth*sqrt(den+offset*offset)/den;
+    vec2 xy = offset*r*r/den + extent*vertexPosition.xy;
+    wp = c + right*xy.x + up*xy.y;
   }
   card = wp;
   gl_Position = mvp * vec4(wp, 1.0);
@@ -149,23 +154,28 @@ void main(){
   vec3 p = eye + worldRay*t, local = origin + ray*t;
   if(farFade(p.xz, fade)) discard;
   wp = p;
-  float scale = max(max(hi.x-lo.x, hi.y-lo.y), hi.z-lo.z) * (4.0/3.0);
+  vec3 span = max(hi-lo, vec3(.01)) * (4.0/3.0);
   vec2 uv; int face;
   if(entry.y >= entry.x && entry.y >= entry.z){
     if(ray.y > 0.0) discard;
     face=4; uv=vec2(local.x, -local.z);
   }else if(entry.x >= entry.z){
     face=ray.x < 0.0 ? 1 : 0;
-    uv=vec2(ray.x < 0.0 ? local.z : -local.z, local.y);
+    uv=vec2(ray.x < 0.0 ? -local.z : local.z, local.y);
   }else{
     face=ray.z < 0.0 ? 3 : 2;
-    uv=vec2(ray.z < 0.0 ? -local.x : local.x, local.y);
+    uv=vec2(ray.z < 0.0 ? local.x : -local.x, local.y);
   }
+  vec2 scale = face == 4 ? span.xz : face < 2 ? span.zy : span.xy;
+  // Differentiate before atlas packing. A face change is not a huge texel footprint.
+  vec3 dx=dFdx(local)/span, dy=dFdy(local)/span;
+  vec2 du=face==4 ? dx.xz : face<2 ? dx.zy : dx.xy;
+  vec2 dv=face==4 ? dy.xz : face<2 ? dy.zy : dy.xy;
   uv=clamp(uv/scale+0.5, vec2(0.5/64.0), vec2(63.5/64.0));
   vec2 atlasSize=vec2(textureSize(texture0,0));
   float rows=atlasSize.y/64.0;
   uv=vec2((float(face)+uv.x)/5.0, 1.0-(float(building)+1.0-uv.y)/rows);
-  float footprint=max(length(dFdx(uv)*atlasSize),length(dFdy(uv)*atlasSize));
+  float footprint=64.*max(length(du),length(dv));
   float level=clamp(log2(max(footprint,1.0)),0.0,3.0);
   vec4 day=textureLod(texture0,uv,level);
   if(day.a < 0.15) discard;
@@ -278,7 +288,19 @@ void main(){
     finalColor=vec4(wglow>0. ? data : vec3(0.),1.);
 }"""
         self.windows = rl.load_shader_from_memory(WIN_VS, win_fs)
-        if not rl.is_shader_valid(self.shader) or not rl.is_shader_valid(self.windows):
+        self.paint = rl.load_shader_from_memory(rl.ffi.NULL, """#version 330
+in vec2 fragTexCoord; in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main(){
+    vec3 c;
+    if(fragTexCoord.y >= -4096.) c=texture(texture0,fragTexCoord).rgb*fragColor.rgb;
+    else if(fract(-fragTexCoord.y)>.8)
+        c=fragColor.a*mix(vec3(1.,.72,.45),vec3(.76,.86,.72),fragTexCoord.x/.6);
+    else c=.88*fragColor.rgb;
+    finalColor=vec4(c,1.);
+}""")
+        if not all(rl.is_shader_valid(sh) for sh in (self.shader,self.windows,self.paint)):
             raise RuntimeError("building LOD shaders did not compile")
         self.loc = {n: rl.get_shader_location(self.shader, n) for n in
                     ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter", "cityTint", "fade")}
@@ -407,8 +429,8 @@ void main(){
         scale = max(np.asarray(hi)-lo)*CAPTURE_SCALE
         u, v = math.cos(angle), math.sin(angle)
         rotation = np.array([[u,0,-v],[0,1,0],[v,0,u]])
-        half, far = float(scale) * 0.5, max(100.0, float(scale) * 5.0)
-        proj = rl.matrix_ortho(-half, half, -half, half, 0.1, far)
+        half = np.maximum(np.asarray(hi)-lo, .01) * (CAPTURE_SCALE * .5)
+        far = max(100.0, float(scale) * 5.0)
         cams = [rl.Camera3D(rl.Vector3(*(center-(rotation @ forward)*scale*2)), rl.Vector3(*center), rl.Vector3(*(rotation @ up)),
                             float(scale), rl.CAMERA_ORTHOGRAPHIC) for forward, _, up in VIEWS]
         self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
@@ -423,7 +445,9 @@ void main(){
         for face in range(start_face,len(cams)):
             cam = cams[face]
             rl.begin_mode_3d(cam)
-            rl.rl_set_matrix_projection(proj)
+            _, right, up = VIEWS[face]
+            w, h = abs(half @ right), abs(half @ up)
+            rl.rl_set_matrix_projection(rl.matrix_ortho(-w, w, -h, h, 0.1, far))
             rl.rl_viewport(face*SIZE, 0, SIZE, SIZE)
             rl.rl_disable_backface_culling()
             for mat, m in models:
@@ -434,8 +458,11 @@ void main(){
                     material.shader = self.windows
                     self._c_flt[0] = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
                     rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
+                elif mat == 17:
+                    self._saved_sh[0] = material.shader
+                    material.shader = self.paint
                 RL.DrawMesh(m.meshes[0], material, self._ident)
-                if night:
+                if night or mat == 17:
                     material.shader = self._saved_sh[0]
             rl.end_mode_3d()
             if time.perf_counter() >= deadline:
@@ -470,11 +497,19 @@ void main(){
             return
         deadline = t0 + budget_ms / 1000
         groups, lod_map, ready = self.groups, self._lod_map, self._chunk_groups
-        wanted = None
+        wanted = set()
         waiting = 0
         idle = True
         for key in keys:
-            if key in ready or key not in lod_map:
+            if key not in lod_map:
+                continue
+            # Reserve complete chunks in priority order. Otherwise a full cache
+            # of still-in-range rear buildings can starve the new view forever.
+            count = (len(lod_map[key])+GROUP-1)//GROUP
+            if len(wanted)+count > MAX_GROUPS:
+                continue
+            wanted.update((key, start) for start in range(0,len(lod_map[key]),GROUP))
+            if key in ready:
                 continue
             records = lod_map[key]
             for start in range(0, len(records), GROUP):
@@ -483,12 +518,7 @@ void main(){
                     continue
                 if g is None:
                     if len(groups) >= MAX_GROUPS:
-                        if wanted is None:
-                            wanted = set(keys)
-                        victim = next((k for k in groups if k[0] not in wanted), None)
-                        if victim is None:                         # all room is taken by chunks of this view
-                            self.next_capture = t0 + 0.40
-                            return
+                        victim = next(k for k in groups if k not in wanted)
                         ready.pop(victim[0], None)
                         self._free(groups.pop(victim))
                     g = groups[(key, start)] = self._new(records[start:start + GROUP])
@@ -617,3 +647,4 @@ void main(){
         rl.unload_render_texture(self.tile)
         rl.unload_shader(self.shader)
         rl.unload_shader(self.windows)
+        rl.unload_shader(self.paint)

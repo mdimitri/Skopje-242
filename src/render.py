@@ -304,13 +304,17 @@ class Frustum:
         self.fpx = (sh_ * 0.5) * inv_tv                                    # pixels per metre at 1 m in front of the camera
         self.lod_fpx = (min(sh_, 1080) * 0.5) * inv_tv * self.lod_k                     # angularly-normalized LOD scale (caps 4K LOD push-out)
 
+    def depth(self, x, y, z):
+        # Perspective divides by forward depth, including at the edges of a wide lens.
+        px, py, pz = self.p
+        fx, fy, fz = self.f
+        return max(.25, (x-px)*fx + (y-py)*fy + (z-pz)*fz)
+
     def seen(self, x, y, z, r):
         """In the frustum and at least about half a pixel big on screen."""
         if not self.sphere(x, y, z, r):
             return False
-        px, py, pz = self.p
-        d = math.sqrt((x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2)
-        return r * self.fpx > 0.5 * d
+        return r * self.fpx > 0.5 * self.depth(x, y, z)
 
     def sphere(self, x, y, z, r):
         px, py, pz = self.p
@@ -1411,7 +1415,8 @@ class Renderer:
             self.farview = farview.FarView(self.w, self.st.tex.get("A"), self.st.tex)
         far_ = self._view_depth(cam, H)
         fr = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
-        self.farview.prepare(fk, fr, self.view_far - 20, self.st.meshes)
+        self.farview.prepare(fk, fr, self.view_far - 20, self.st.meshes,
+                             fade_width=2700. if self.heli_view else farview.FADE)
 
     def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None, mirror=False):
         self._built = 0
@@ -1503,6 +1508,7 @@ class Renderer:
                 self._overview(far_overview)
             visible = self._visible_meshes(st, fr, self.mesh_rect or rect) if lod and show_meshes else ()
             fk = getattr(self, "far_keys", None)
+            skyline = None
             if fk and show_meshes and getattr(self, "farview", None) is not None:
                 import sunshadow
                 from lightmap import window_fraction
@@ -1513,6 +1519,10 @@ class Renderer:
                                                  cam=cam, dark=far_dark,
                                                  sprite_distance=self.far_sprite, city_tint=city_tint,
                                                  fade_width=2700. if self.heli_view else farview.FADE)
+                skyline = self.farview.skyline
+                if skyline and (mirror or not lod):
+                    for key in skyline.queue:
+                        skyline.draw(key,fr)
             self.drawn_chunks = drawn
             nm = 0
             if lod and show_meshes:
@@ -1588,7 +1598,7 @@ class Renderer:
                         for mat in (20, 21):
                             if mat in current:
                                 draw_level(current[mat], band, side)
-                if detail and not mirror:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
+                if (detail or (skyline and skyline.queue)) and not mirror and has_po:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
                     hall = getattr(sim.walker, "roof", None) is not None     # its shelves would show through the walls
@@ -1611,12 +1621,20 @@ class Renderer:
                                 draw_mesh(m.meshes[0], m.materials[0], ident)
                             else:
                                 draw_model(m, ZERO, 1.0, WHITE)
+                        if skyline and skyline.queue:
+                            # Nearby walls are already in depth. Reuse facade jitter and history.
+                            gl_["polyoffset"](0.,0.)
+                            for key in skyline.queue:
+                                skyline.draw(key,fr)
                         rl.rl_draw_render_batch_active()
                     finally:
                         if offset:
                             rl.rl_active_draw_buffers(1)
                             rl.rl_set_matrix_projection(projection)
                         gl_["disable"](0x8037)
+                if skyline and not mirror and not has_po:
+                    for key in skyline.queue:
+                        skyline.draw(key,fr)
                 if decals and not mirror:
                     rl.rl_draw_render_batch_active()
                     rl.rl_disable_depth_mask()
@@ -2894,7 +2912,7 @@ class Renderer:
             band = coarse = None
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 length = dims[kind][0]
-                distance = math.dist(fr.p, (x, gy, z))
+                distance = fr.depth(x, gy, z)
                 near, far = length * near_scale, length * far_scale
                 # Allow room for the entire vehicle plus the feather at either end.
                 margin = length * 1.4
@@ -2910,7 +2928,9 @@ class Renderer:
                             if coarse is None:
                                 coarse = self.car_lod(kind, 0, high_next)
                             if coarse is not None:
-                                band = (fr.p, radius, margin, 1.)
+                                # The shader sweeps a radial band. Centre it at the same projected switch.
+                                radial = math.dist(fr.p, (x, gy, z))
+                                band = (fr.p, radial + radius - distance, margin, 1.)
                 if tier:
                     high = tier == 1 and carmesh.differs(vehicles.IDS[kind], "high", "medium")
                     lods_get = car_highs_get if high else car_lods_get
@@ -3135,7 +3155,6 @@ class Renderer:
 
     def _draw_ped_models(self, peds, hero_shadow=None):
         fr = self.frustum
-        px, py, pz = fr.p
         self._service_grips = {}
         self._hose_hands = {}
         is_mirror = getattr(self, "_mirror", False)
@@ -3149,8 +3168,7 @@ class Renderer:
             x, y, z, h, arch, tone, frame, skin, *ex = ped
             tier = 1
             if ped_detail > 1:
-                distance = math.sqrt((x - px) ** 2 + (y + 0.8 - py) ** 2 + (z - pz) ** 2)
-                height_px = 1.75 * gl3d.ped_scale(arch) * fpx / (distance if distance > 0.25 else 0.25)
+                height_px = 1.75 * gl3d.ped_scale(arch) * fpx / fr.depth(x, y+.8, z)
                 tier = character_tier(height_px, ped_detail, ped_quality)
             pm, grip, shown_frame = ped_model(arch, tone, frame, skin, tier)
             if pm is not None:
@@ -3227,8 +3245,7 @@ def _with_actions():
             x, y, z, _, arch, *_ = ped
             if self.ped_detail <= 1:
                 return 1
-            px, py, pz = self.frustum.p
-            height = 1.75 * gl3d.ped_scale(arch) * self.frustum.lod_fpx / max(.25, math.dist((x, y + .8, z), (px, py, pz)))
+            height = 1.75 * gl3d.ped_scale(arch) * self.frustum.lod_fpx / self.frustum.depth(x, y+.8, z)
             return character_tier(height, self.ped_detail, self.ped_quality)
 
         def ready(ped, act, legs=8):

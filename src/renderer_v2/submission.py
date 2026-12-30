@@ -11,8 +11,10 @@ from .native import I, U, P, Z, gl, buffer, delete
 SSBO, INDIRECT = 0x90D2, 0x8F3F
 
 
-def compile_kernel(forest=False, name="submit.comp"):
+def compile_kernel(forest=False, name="submit.comp", clusters=False):
     code = shader(name)
+    if clusters:
+        code = code.replace("layout(local_size", "#define CLUSTERS\nlayout(local_size")
     if forest:
         code = code.replace("layout(local_size", "#define FOREST\nlayout(local_size")
     src = c.c_char_p(code.encode())
@@ -34,7 +36,7 @@ def compile_kernel(forest=False, name="submit.comp"):
 
 
 class City:
-    def _init_kernel(self,forest=False):
+    def _init_kernel(self,forest=False,clusters=False):
         count = I()
         gl("glGetIntegerv", None, U, P)(0x821D, c.byref(count))
         extension = gl("glGetStringi", c.c_char_p, U, U)
@@ -51,7 +53,8 @@ class City:
         self.bind = gl("glBindBuffer", None, U, U)
         self.base = gl("glBindBufferBase", None, U, U, U)
         self.subdata = gl("glBufferSubData", None, U, Z, Z, P)
-        self.program = compile_kernel(forest)
+        self.clusters = clusters
+        self.program = compile_kernel(forest,clusters=clusters)
         self.vp = rl.rl_get_location_uniform(self.program, "vp")
         self.count = rl.rl_get_location_uniform(self.program, "count")
         self._cnt_buf = rl.ffi.new("int *")
@@ -112,13 +115,18 @@ class City:
             self.bind(SSBO,self.input)
             self.subdata(SSBO,0,batch.nbytes,batch.ctypes.data)
             self._uploaded = indices if indices is self._indices else None
+        self.run(len(indices),vp,material)
+
+    def run(self,count,vp,material):
         self.base(SSBO,0,self.input)
         self.base(SSBO,1,self.output)
         rl.rl_enable_shader(self.program)
         rl.rl_set_uniform_matrix(self.vp,vp)
-        self._cnt_buf[0] = len(indices)
+        if self.clusters:
+            rl.rl_set_uniform(self.focal,self.pixels,rl.SHADER_UNIFORM_FLOAT,1)
+        self._cnt_buf[0] = count
         rl.rl_set_uniform(self.count,self._cnt_buf,rl.SHADER_UNIFORM_INT,1)
-        self.dispatch((len(indices)+63)//64,1,1)
+        self.dispatch((count+63)//64,1,1)
         self.barrier(0x2040)
         self.base(SSBO,0,0)
         self.base(SSBO,1,0)
@@ -128,15 +136,23 @@ class City:
         loc = sh.locs[rl.SHADER_LOC_COLOR_DIFFUSE]
         if loc>=0:
             rl.rl_set_uniform(loc,self._white_buf,rl.SHADER_UNIFORM_VEC4,1)
-        for unit in (0,3):
+        units = (0,3)
+        if self.clusters:
+            rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_PROJECTION],rl.rl_get_matrix_projection())
+            units = (0,1,3,4,5,6,10)
+            loc = sh.locs[rl.SHADER_LOC_COLOR_SPECULAR]
+            if loc >= 0:
+                color = material.maps[rl.MATERIAL_MAP_SPECULAR].color
+                rl.rl_set_uniform(loc,rl.ffi.new("float[4]",[v/255. for v in (color.r,color.g,color.b,color.a)]),rl.SHADER_UNIFORM_VEC4,1)
+        for unit in units:
             rl.rl_active_texture_slot(unit)
             rl.rl_enable_texture(material.maps[unit].texture.id or rl.rl_get_texture_id_default())
         rl.rl_enable_vertex_array(self.model.meshes[0].vaoId)
         self.bind(INDIRECT,self.output)
-        self.multi(4,None,len(indices),16)
+        self.multi(4,None,count,16)
         self.bind(INDIRECT,0)
         rl.rl_disable_vertex_array()
-        for unit in (3,0):
+        for unit in reversed(units):
             rl.rl_active_texture_slot(unit)
             rl.rl_disable_texture()
         rl.rl_disable_shader()

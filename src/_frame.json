@@ -1,5 +1,5 @@
 {
- "binary": "c7aff12c65d01a5029c7b571cd9f96b5e075d1d9",
+ "binary": "cd57f405ac8b69dd988f67dc8352b65f732797b3",
  "pyx": "cc3668075600e3f6c3f77b178241dde781211845",
  "functions": {
   "trafficproc": {
@@ -22,8 +22,8 @@
   "render": {
    "_moving_part": "56a9ce0ae9b9eb83acb1b5148c18473b3677f82a",
    "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
-   "_draw_vehicle_models": "b9dc895b501e625d8fc883f19f273afe8cc30a9f",
-   "_draw_ped_models": "90d0acf078129e1b38dc381fced0d15172250b42",
+   "_draw_vehicle_models": "eab96fcd3d5fad46737ae84791d67bf3fd71c935",
+   "_draw_ped_models": "9cad6d0b5ac557e34798b0157ac60472f1e15dcb",
    "_rigid_mat": "8c5b7f8b708a15a34669eae27c71c0502ecb8044",
    "_wheel_mat": "698dbe93c9f3b5f95569710bf568bd7d97f16681"
   }

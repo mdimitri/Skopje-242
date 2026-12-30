@@ -314,6 +314,7 @@ def _crawl_pose(index, step, dive=False):
 
 
 def _pose(index, tier, frame):
+    # Callers still select a mesh tier, but the skeleton must not change with it.
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
     posture, arm_motion, knee_motion, body_twist = charactermotion.MOTION[key]
     cuffed = 80 <= frame <= 88
@@ -429,17 +430,15 @@ def _pose(index, tier, frame):
     if riding:
         lean += 2 if frame == 70 else -2
 
-    twist = (11 if run else 5 if stroll else 7.5) * wave * body_twist * (1. if tier == 3 else .55 if tier == 2 else .25)
+    twist = (11 if run else 5 if stroll else 7.5) * wave * body_twist
     if swing is not None:
         twist = math.degrees(.58 * max(-1.6, min(1.6, swing)))
     elif slash_u is not None:
         twist = -34. + 74. * (slash_u * slash_u * (3 - 2 * slash_u))
     elif punch:
-        p_tw = (-12., 26., 18., 6.)[punch_k] if punch_k >= 0 else 20.
-        twist = p_tw * (1. if tier == 3 else .6)
+        twist = (-12., 26., 18., 6.)[punch_k] if punch_k >= 0 else 20.
     elif kick:
-        k_tw = (-6., -16., -10., -2.)[kick_k] if kick_k >= 0 else -12.
-        twist = k_tw * (1. if tier == 3 else .6)
+        twist = (-6., -16., -10., -2.)[kick_k] if kick_k >= 0 else -12.
     elif wstance == 'gun1':
         twist = 10. + (4. * wave if walk or run else 0.) - 4. * recoil
     elif wstance == 'gun2':
@@ -470,7 +469,7 @@ def _pose(index, tier, frame):
     bone('torso', 'pelvis', (0,0,0), cpr_lean if clip or cpr_k >= 0 else 21 if seated else lean*.8, 0. if cpr_k >= 0 else twist)
     head_yaw = -twist * (.75 if wstance is not None else .45)
     bone('head', 'torso', (0,.599,.035), -cpr_lean*.7 if clip or cpr_k >= 0 else -lean*.46, head_yaw)
-    bone('scarf', 'torso', (0,.484,.145), -12*wave if tier == 3 else 0.)
+    bone('scarf', 'torso', (0,.484,.145), -12*wave)
 
     # Natural stride amplitudes: relaxed stroll, readable walk, athletic run (no gymnastic splits)
     stroll_amp = min(24., 21. * gait)
@@ -483,8 +482,8 @@ def _pose(index, tier, frame):
             amp = run_amp if run else (stroll_amp if stroll else walk_amp)
             fwd_reach = (4. if run else 1.5 if stroll else 2.5) * max(0., -wave * side)
             stride = amp * wave * side - fwd_reach
-            swing_knee = (72. if run else 24. if stroll else 38.) * knee_motion * max(0., travel * side) ** 1.15 * (1. if tier > 1 else .62)
-            push_knee = (16. if run else 6. if stroll else 9.) * knee_motion * max(0., wave * side) ** 1.5 * (1. if tier > 1 else .6)
+            swing_knee = (72. if run else 24. if stroll else 38.) * knee_motion * max(0., travel * side) ** 1.15
+            push_knee = (16. if run else 6. if stroll else 9.) * knee_motion * max(0., wave * side) ** 1.5
             land_knee = (8. if run else 3. if stroll else 4.) * max(0., -wave * side)
             knee = swing_knee + push_knee + land_knee
             upper = -stride * (1.05 if run else .72 if stroll else .88) * arm_motion
@@ -597,9 +596,9 @@ def _pose(index, tier, frame):
             foot_pitch = -.38 * (stride + knee) + (12. * max(0., wave * side) if run else 6. * max(0., wave * side))
         else:
             foot_pitch = -.36 * (stride + knee)
-        bone('foot'+tag, 'calf'+tag, (0,-.413,0), foot_pitch if tier >= 2 else 0., 0., -side*2)
+        bone('foot'+tag, 'calf'+tag, (0,-.413,0), foot_pitch, 0., -side*2)
         bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., arm_roll)
-        bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow if tier > 1 else .75*elbow, 0., -side*4)
+        bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow, 0., -side*4)
 
         if cuffed:
             upper, elbow = 25, -100
@@ -636,7 +635,7 @@ def _pose(index, tier, frame):
             transforms['arm'+tag] = arm_m, at
             transforms['fore'+tag] = fore_m, joint
         bone('hand'+tag, 'fore'+tag, (0,-.231,0))
-        bone('hair'+tag, 'head', (0,.224,-.04), 6*wave if tier == 3 else 0.)
+        bone('hair'+tag, 'head', (0,.224,-.04), 6*wave)
     bone('carry', 'torso', (0,.167,.333) if (walk or run or frame == 12) and wstance is None else (0,.22,-.28), -lean*.5)
     return transforms
 

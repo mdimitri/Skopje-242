@@ -19,15 +19,55 @@ atlases. The emission capture uses `lightmap.WIN_FS` with black depth-writing
 occluders instead of discarded non-window surfaces. Capture targets must never be
 nested inside the scene target: `end_texture_mode` returns to the default target.
 
+## Geometry beyond streamed chunks
+
+Before choosing captures, `renderer_v2/skyline_meshes.py` selects visible
+Ultra chunks using the largest projected building extent at capped focal
+length. Refresh selection every 80 ms, enter above 72 px, leave below 56 px.
+The worker gathers existing low or finer corner lookups, retaining source
+geometry if none is cooked. It includes neighbouring building spans and
+plinths. Never submit the footprint or capture for a chunk in the draw queue.
+Keep a source budget of eight million corners (192 MB of vertex attributes
+before reductions). One chunk uploads at a time. The previous representation
+stays visible until the whole replacement is ready. Spare capacity retains
+recent meshes. Large or over-budget views can still fall back to captures
+and footprint blocks. The main view draws the queue after nearby opaque
+buildings with the same facade jitter and temporal reconstruction.
+
+On Windows with indirect draws enabled, `renderer_v2/clusters.py` sorts
+material 17 streams of at least 300,000 corners into spatial groups of 128
+triangles. Four shorter prefixes omit small disconnected parts by diameter
+(8, 16, 32, 64 cm), preserving connected surfaces and opening IDs. The
+`CLUSTERS` path of `submit.comp` culls bounds and chooses a prefix at a
+nominal 0.8 px threshold. A fully visible page with little potential saving
+uses a direct draw. This is a chunk cache with local cluster decisions.
+The test for visibility covers the frustum only. Neither occlusion queries
+nor individual cluster streaming are implemented. The surface error of
+the source reduction is separate from the projected part cutoff.
+
+`gl3d.DETAIL_VS` uses projection Z from clip W in perspective to avoid
+cancellation between independent world-coordinate dot products. Bind
+matProjection on custom indirect submissions too. This improves depth
+stability but cannot separate coincident planes. Run `tools/test_lod_depth.py`
+and `tools/test_skyline_meshes.py` (optionally with `osm_market_biser`).
+The latter requires installed and cached assets and compares full mesh,
+capture and streamed geometry with the same camera. Its timings include
+a clear and driver overhead, not a city frame.
+
+## Capture fallback
+
 Each atlas group contains at most 16 buildings, with 64-pixel face tiles and an
-eight-pixel transparent border for mip filtering. Preparation uploads/captures
+eight-pixel transparent border for mip filtering. Fit the horizontal and
+vertical spans independently. Face order is −X, +X, −Z, +Z, +Y. Compute
+texture derivatives before packing atlas offsets. Capture Ultra paint at
+0.88 and decode bronze tone instead of sampling reserved UVs. Preparation uploads/captures
 one building at a time under a default 0.8 ms budget (one call can exceed that budget),
 staggering mipmap generation across steps when past the deadline.
 The cache admits at most 128 groups; atlas heights fit the actual record count
 rather than reserving 16 rows. Nearest visible groups take priority, including
 streamed chunks so their captures can warm before they leave the full-mesh ring. Pending
 or unadmitted chunks retain the footprint mesh. Trees retain their existing
-cheap pyramids when a captured building group replaces a chunk. Resources
+crossed captures when a captured building group replaces a chunk. Resources
 are released on eviction and normal shutdown. There is no disk capture cache.
 
 The preparation worker deduplicates XZ vertices onto a 0.25 m grid before fitting
@@ -61,7 +101,7 @@ ring is enabled for walking and driving in third-person chase view, as well as
 helicopters. Street views request full meshes for a 1.35 × 150 m radius
 with a prefetch ring, then use captured prisms to 420 m and sprites out to the active
 view range (1000 m at night and 850 m by day). Helicopters retain
-the 680 m sprite threshold and 1750 m far ring.
+the 900 m sprite threshold and 4650 m far ring.
 These are distance bands; chunk bounds and cached streamed meshes can overlap
 them. `main.py` sets `renderer.far_sprite` and `view_far` each frame, so switching
 between a ground vehicle and helicopter updates the ranges without rebuilding
@@ -113,8 +153,8 @@ The `bounded1` cache preserves collapsed triangles unless the retained
 surface provably covers them within twice the grid spacing. Choose the
 smallest eligible corner stream from that tier and finer reduced tiers.
 `renderer_v2/upload.py` slices large Windows transfers (>=16,384 vertices) into 512 KiB writes
-and keeps unfinished buffers private. Only `bake.Streamer._mesh_data`
-uses those reduced copies. Captures, stairs and physics use original spans.
+and keeps unfinished buffers private. Both `bake.Streamer._mesh_data` and
+the skyline worker can use those reduced copies. Captures, stairs and physics use original spans.
 
 `python tools/test_building_lod.py` runs a hidden real-OpenGL regression. It checks
 multiple building spans/atlas rows, emission versus roof occlusion, prism/sprite

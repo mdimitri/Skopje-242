@@ -22,7 +22,7 @@ Units are cm, x is forward, y is up, z is the bird's right.
 
 ## In the game
 
-`game.py`, `player.py`, `bird.py`, `solids.py`, `beak.py`, `vision.py` and `invite.py` are the game's side: the „Гулаб“ minigame and the flock invitation. See `technicalContext/README.md`.
+`game.py`, `player.py`, `bird.py`, `solids.py`, `beak.py`, `vision.py`, `perches.py` and `invite.py` are the game's side: the „Гулаб“ minigame and the flock invitation. See `technicalContext/README.md`.
 
 ## The browser side
 

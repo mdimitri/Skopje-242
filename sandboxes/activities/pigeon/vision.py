@@ -6,64 +6,46 @@ import math
 
 import pyray as rl
 
-# name on screen, lens (1 one wide picture, 2 one picture for each eye, 0 none), effect
-OPTIONS = (("Гулабови очи", 1, 0), ("Лево око, десно око", 2, 0), ("Ултравиолет", 1, 1), ("Адреналин", 0, 2), ("Поспан гулаб", 1, 3), ("Човечки поглед", 0, 0))
+# name on screen, lens
+OPTIONS = (("Гулабови очи", 1), ("Лево око, десно око", 2), ("Човечки поглед", 0))
 SIDE, EDGE, UP, DOWN = 57., 27., 36., 42.                          # degrees the wide picture reaches: sideways, up and down at its sides, up and down in the middle
 # where the eyes look, by the slider: 0 forward, .5 as designed, 1 left and right. Degrees to the side; how fast the wide picture turns at its
-# middle; the middle and the half width of each eye's own picture, as parts of the reach
-SPREAD = ((48., .65, .20, .80), (SIDE, 1., .42, .58), (70., 1.35, .64, .36))
+# middle; how much larger the picture of two eyes draws what each of them looks at than what lies between
+SPREAD = ((48., .65, .7), (SIDE, 1., 1.2), (70., 1.35, 1.7))
 FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; out vec4 finalColor;
 uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state; uniform vec4 reach; uniform vec4 spread; uniform vec4 look;
-// lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time, 1 = the source is larger than the screen; reach: angles to the side, to the edge at the sides, up and down in the middle
-// spread: turn of the wide picture at its middle, middle and half width of each eye's picture, strength of the dark edges; look: colour, light, sharpness, ultraviolet
+// lens: tangents of the half width and half height, kind; state: eyelid 0..1, 1 = the source is larger than the screen; reach: angles to the side, to the edge at the sides, up and down in the middle
+// spread: turn of the wide picture at its middle, see SPREAD, -, strength of the dark edges; look: colour, light, sharpness
 vec3 one(vec2 uv){ return max(texture(texture0,clamp(uv,vec2(.001),vec2(.999))).rgb,vec3(0.)); }
 vec2 ax,ay;                                                      // a screen pixel, measured in the source
-vec3 at(vec2 uv){ return state.w<.5?one(uv):.25*(one(uv+.125*ax+.375*ay)+one(uv-.125*ax-.375*ay)+one(uv+.375*ax-.125*ay)+one(uv-.375*ax+.125*ay)); }
+vec3 at(vec2 uv){ return state.y<.5?one(uv):.25*(one(uv+.125*ax+.375*ay)+one(uv-.125*ax-.375*ay)+one(uv+.375*ax-.125*ay)+one(uv-.375*ax+.125*ay)); }
 vec2 bend(float yaw,float pitch){ return .5+.5*vec2(tan(yaw)/lens.x,tan(pitch)/(cos(yaw)*lens.y)); }
 void main(){
   vec2 p=fragTexCoord*2.-1.; vec2 uv=fragTexCoord; float dark=1.;
-  if(lens.z>1.5){
-    float q=abs(p.x)*2.-1.;                                     // -1 at the beak, 1 at the outer edge
-    float r=q*q+p.y*p.y*.7;
-    uv=bend(sign(p.x)*reach.x*(spread.y+spread.z*q*(.86+.14*r)),reach.y*p.y*(.88+.12*r));
-    dark=1.-min(spread.w,1.)*smoothstep(.80,1.22-.2*max(spread.w-1.,0.),length(vec2(q*.86,p.y*.88)));
-    dark*=smoothstep(.0,.035,abs(p.x));
+  if(lens.z>1.5){                                                // two eyes that flow into each other: each half has its own middle, drawn larger
+    float x=abs(p.x), c=.5+.5*cos(6.2831853*x), side=1.-x*x;
+    uv=bend(sign(p.x)*reach.x*x*(1.+spread.y*(.65+x*(x-1.65))),mix(reach.y,p.y<0.?reach.w:reach.z,side)*p.y*(.8+.12*c+.08*p.y*p.y));
   }else if(lens.z>.5){
     uv=bend(reach.x*p.x*(spread.x+(1.-spread.x)*p.x*p.x),mix(reach.y,p.y<0.?reach.w:reach.z,1.-p.x*p.x)*p.y);   // more room below, for the feet
     dark=1.-min(.45*spread.w,.95)*smoothstep(.75,1.35,length(p*vec2(.95,.85)));
   }
   ax=dFdx(uv); ay=dFdy(uv);
-  if(lens.z>1.5&&abs(p.x)<.01) ax=ay=vec2(0.);                   // the two eyes meet here
   vec3 c=at(uv);
-  if(look.z>.01){
+  float soft=lens.z>1.5?1.-smoothstep(.015,.13,abs(p.x)):0.;       // where the two eyes meet neither sees sharply
+  if(soft>0.){
+    float r=.0085*soft/max(length(dFdy(fragTexCoord)),1e-6), a=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    for(int i=0;i<16;i++){ float t=a+float(i)*2.3999632, d=r*sqrt((float(i)+.5)/16.); c+=one(uv+ax*cos(t)*d+ay*sin(t)*d); }
+    c/=17.;
+  }else if(look.z>.01){
     vec3 a=at(uv+ax),b=at(uv-ax),d=at(uv+ay),e=at(uv-ay);
     c=clamp(c+(c-.25*(a+b+d+e))*1.6*look.z,min(c,min(min(a,b),min(d,e)))*.8,max(c,max(max(a,b),max(d,e)))*1.2);
   }
-  if(lens.w>1.5&&lens.w<2.5){                                    // adrenaline: the edges rush past
-    vec2 d=(fragTexCoord-.5)*(.012+.05*state.y)*smoothstep(.15,.7,length(p));
-    for(int i=1;i<8;i++) c+=at(uv-d*float(i)/3.5);
-    c/=8.;
-    dark*=1.-(.12+.3*state.y)*smoothstep(.5,1.4,length(p));
-  }
-  if(lens.w>2.5){                                                // sleepy: soft and warm
-    vec2 d=vec2(.0022,.0036);
-    c=(c*2.+at(uv+d)+at(uv-d)+at(uv+vec2(d.x,-d.y))+at(uv+vec2(-d.x,d.y)))/6.;
-    c*=vec3(1.08,.98,.84);
-  }
   float l=dot(c,vec3(.2126,.7152,.0722));
-  if(lens.w>.5&&lens.w<1.5){                                     // pigeons see ultraviolet and more shades than people do
-    vec3 plain=c;
-    float sky=max(c.b-.85*max(c.r,c.g*.95),0.), leaf=max(c.g-max(c.r,c.b),0.), warm=max(c.r-c.g,0.);
-    c=max(mix(vec3(l),c,1.65),vec3(0.));
-    c+=vec3(.75,.10,1.0)*sky+vec3(.05,.35,.30)*leaf+vec3(.35,.0,.20)*warm;
-    c=max(mix(plain,c,look.w),vec3(0.));
-  }
   c=max(mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,look.x),vec3(0.))*look.y;
   // the third eyelid sweeps from the beak outwards
   float lid=1.-smoothstep(state.x*1.25-.18,state.x*1.25,abs(p.x));
   c=mix(c,vec3(l*.55)+c*.12,lid*step(.001,state.x)*.85);
-  if(lens.w>2.5){ float edge=.62-.30*(.5+.5*sin(state.z*.7)); dark*=1.-smoothstep(edge,edge+.45,abs(p.y)); }
   finalColor=vec4(c*max(dark,0.),1.);
 }"""
 
@@ -71,7 +53,7 @@ void main(){
 class Vision:
     def __init__(self):
         self.lens, self.reach = (1.8, 1.01), (.99, .47, .63, .73)
-        self.spread, self.look, self.blink = (1., .42, .58, 1.), (1., 1., 0., 1.), 1.
+        self.spread, self.look, self.blink = (1., 1.2, 0., 1.), (1., 1., 0.), 1.
         self.option, self.shader, self.target, self.size = 0, None, None, None
         self.name_t, self.lid, self.next, self.speed, self.time, self.aspect = 4., 0., 3., 0., 0., 16/9
 
@@ -96,19 +78,16 @@ class Vision:
         a, b = SPREAD[:2] if spread < .5 else SPREAD[1:]
         u = spread*2 % 1 if spread < 1 else 1.
         side, *turn = (p+(q-p)*u for p, q in zip(a, b))
-        self.spread = *turn, edge
+        self.spread = *turn, 0., edge
         side = math.radians(min(side*wide, 71.25))
         x = max(math.tan(side)*1.17, 1.65*min(wide, 1.))            # a margin for the corners of the bent picture, and room to look down
         if OPTIONS[self.option][1] == 1:                            # the one wide picture needs less, and what is not drawn makes the rest sharper
             x = max(math.tan(side)*1.02, 1.67*min(wide, 1.))
         y = x/self.aspect
         self.lens = x, y
-        low = (.97 if OPTIONS[self.option][1] == 1 else .94)-.30*max(0., spread-.5)
+        # how far up and down, so that the bent picture stays inside the drawn one
+        low = .97-.30*max(0., spread-.5)
         self.reach = side, min(math.radians(EDGE*wide), math.atan(y*math.cos(side))*.97), *(min(math.radians(a*wide), math.atan(y)*low) for a in (UP, DOWN))
-        if OPTIONS[self.option][1] == 2:                            # the corners of each eye's picture reach a little further: 1.098 and 1.084 times
-            outer = turn[1]+turn[2]*1.098
-            side = min(side, math.atan(x)*.985/outer)
-            self.reach = side, min(math.radians(EDGE*wide), math.atan(y*math.cos(side*outer))/1.084), *self.reach[2:]
 
     def fov(self, present):
         """Vertical field of view for the wide lens, or None for the ordinary one."""
@@ -120,7 +99,31 @@ class Vision:
     def bottom(self, fov, bent):
         """How far down the finished picture reaches, in radians."""
         kind = OPTIONS[self.option][1] if bent else 0
-        return self.reach[3] if kind == 1 else self.reach[1] if kind else math.radians(fov)/2
+        return self.reach[3] if kind else math.radians(fov)/2
+
+    def place(self, ahead, side, up, fov, bent):
+        """Where a direction from the eye (parts ahead, to the right and up) is on the screen, -1..1 each way, or None when it is out of sight."""
+        if ahead <= .02:
+            return None
+        kind = OPTIONS[self.option][1] if bent else 0
+        if not kind:
+            y = math.tan(math.radians(fov)/2)
+            x, y = side/ahead/(y*self.aspect), up/ahead/y
+        else:
+            yaw, pitch = math.atan2(side, ahead), math.atan2(up, math.hypot(side, ahead))
+            (a, b, _, _), (reach, edge, top, low) = self.spread, self.reach
+            lo, hi, t = 0., 1.5, abs(yaw)/reach
+            for _ in range(24):
+                x = (lo+hi)/2
+                f = x*(a+(1-a)*x*x) if kind == 1 else x*(1+b*(.65+x*(x-1.65)))
+                lo, hi = (x, hi) if f < t else (lo, x)
+            y = pitch/(edge+((low if pitch < 0 else top)-edge)*max(0., 1-x*x))
+            if kind == 2:
+                t, c = y, .8+.12*(.5+.5*math.cos(math.tau*x))
+                for _ in range(8):
+                    y = t/(c+.08*min(y*y, 2.))
+            x = math.copysign(x, yaw)
+        return (x, y) if abs(x) < 1 and abs(y) < 1 else None
 
     def _load(self):
         sh = rl.load_shader_from_memory(rl.ffi.NULL, FS)
@@ -145,13 +148,13 @@ class Vision:
             rl.set_texture_filter(self.target.texture, rl.TEXTURE_FILTER_BILINEAR)
             rl.set_texture_wrap(self.target.texture, rl.TEXTURE_WRAP_CLAMP)
         sh, lens, state, reach, spread, look = self.shader
-        _, kind, effect = OPTIONS[self.option]
+        kind = OPTIONS[self.option][1]
         rl.set_texture_filter(source.texture, rl.TEXTURE_FILTER_BILINEAR)
-        rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [*self.lens, kind, effect]), rl.SHADER_UNIFORM_VEC4)
-        rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, self.speed, self.time, float(source.texture.width > w)]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [*self.lens, kind, 0.]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, float(source.texture.width > w), 0., 0.]), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, reach, rl.ffi.new("float[4]", self.reach), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, spread, rl.ffi.new("float[4]", self.spread), rl.SHADER_UNIFORM_VEC4)
-        rl.set_shader_value(sh, look, rl.ffi.new("float[4]", self.look), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, look, rl.ffi.new("float[4]", [*self.look, 0.]), rl.SHADER_UNIFORM_VEC4)
         present._pass(source, self.target, sh)
         return self.target
 

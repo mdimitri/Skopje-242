@@ -156,7 +156,7 @@ void main(){
 """
 
 GRASS_FS = """#version 330
-in vec2 fragTexCoord;
+""" + gl3d.PLANT_ATLAS + """in vec2 fragTexCoord;
 in vec3 mulColor;
 in vec3 addColor;
 in float fragTip;
@@ -165,9 +165,10 @@ uniform sampler2D texture0;
 uniform sampler2D texture1;
 out vec4 finalColor;
 void main(){
-  vec4 tex = texture(texture0, fragTexCoord);
+  vec3 sampleAt = plantSample(fragTexCoord,vec2(textureSize(texture0,0)),256.,0.,6.);
+  vec4 tex = textureLod(texture0,sampleAt.xy,sampleAt.z);
   if (tex.a < .38) discard;
-  vec4 pbr = texture(texture1, fragTexCoord);
+  vec4 pbr = textureLod(texture1,sampleAt.xy,sampleAt.z);
   float microAO = mix(0.72, 1.06, pbr.a);
   float trans = pbr.b;
   // Micro-normal sheen + subtle waxy tip specular on sunlit grass blades & flower petals

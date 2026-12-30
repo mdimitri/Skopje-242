@@ -53,6 +53,39 @@ def check_blocks(rt, pos, uv, col):
     lod.gl3d.free_model(model)
 
 
+def check_faces(rt, captures, arrays, tex):
+    # Compare against the actual mesh. Prism and sprite share one face lookup.
+    import farview
+    source = lod.gl3d.make_model(*arrays)
+    source.materials[0].shader = farview.load_shader()[0]
+    lod.gl3d.set_texture(source, tex)
+    try:
+        for x,z in ((.8,.6),(-.8,-.6),(-.6,.8),(.6,-.8)):
+            eye = rl.Vector3(x*130,18,z*130)
+            cam = rl.Camera3D(eye,rl.Vector3(0,18,0),rl.Vector3(0,1,0),38,rl.CAMERA_PERSPECTIVE)
+            lod.gl3d.weather_frame(eye,0.,0.,0.,0.,hour=12.)
+            views = []
+            for limit in (None,1e9,0):
+                rl.begin_texture_mode(rt)
+                rl.clear_background(rl.BLACK)
+                rl.begin_mode_3d(cam)
+                rl.rl_disable_backface_culling()
+                if limit is None:
+                    rl.draw_model(source,rl.Vector3(),1.,rl.WHITE)
+                else:
+                    assert captures.draw((0,0),cam,0.,sprite_distance=limit)
+                rl.end_mode_3d()
+                rl.end_texture_mode()
+                # Ignore exposure and compare the wall's colour ratios.
+                rgb = pixels(rt)[180:332,224:288,:3].mean((0,1))
+                views.append(rgb/rgb.sum())
+            print("source and LOD chromaticity",x,z,np.round(views,3))
+            for actual in views[1:]:
+                np.testing.assert_allclose(actual,views[0],atol=.04)
+    finally:
+        lod.gl3d.free_model(source)
+
+
 def main():
     rl.set_trace_log_level(rl.LOG_WARNING)
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
@@ -63,7 +96,7 @@ def main():
     uv = np.asarray([q for _ in range(5) for q in ((0,1),(1,1),(1,0),(0,1),(1,0),(0,0))],np.float32)
     col = np.full((len(pos),4),255,np.uint8)
     # Different face colors expose mirrored, misplaced or missing captures.
-    for i, c in enumerate(((230,170,120),(130,220,150),(130,160,240),(230,200,140),(180,90,70))):
+    for i, c in enumerate(((175,42,38),(31,160,50),(48,55,178),(170,146,30),(180,90,70))):
         col[i*6:i*6+6,:3] = c
     image = rl.gen_image_checked(64,64,8,8,rl.WHITE,rl.Color(35,40,45,255))
     tex = rl.load_texture_from_image(image)
@@ -92,6 +125,7 @@ def main():
     frames = []
     try:
         check_blocks(rt, pos, uv, col)
+        check_faces(rt, captures, (pos,uv,col), tex)
         group = captures.groups[((0,0),0)]
         for distance, limit, sprite in ((550,600,0),(650,600,1),(1100,1200,0),(1300,1200,1)):
             cam = rl.Camera3D(rl.Vector3(distance,18,0),rl.Vector3(0,18,0),rl.Vector3(0,1,0),38,rl.CAMERA_PERSPECTIVE)

@@ -128,6 +128,108 @@ class PigeonTest(unittest.TestCase):
             self.assertAlmostEqual(p.y, 1000, delta=1)
 
 
+class PerchTest(unittest.TestCase):
+    """A thin pole or railing in the open, 20 m ahead of a flying bird. Centimetres."""
+    def fly(self, *perch, wall=lambda x, z, y: False, x=0., y=600., heading=0., magnetism=1.):
+        rows = np.array([perch], float)
+        p = player.Player(META, lambda x, z, y: 0., wall, bounds=(1e6, 1e6), rng=random.Random(3), perches=lambda x, z: rows)
+        p.place(x, y, 0, heading)
+        p.magnetism, p.mode, p.airT, p.v = magnetism, "air", 9., 900.
+        return p
+
+    def test_the_view_holds_on_and_it_lands(self):
+        for perch, heading in (((2000, 650, 0, np.nan), .06), ((2000, 300, 150, np.nan), -.1), ((1500, 900, -200, math.pi/2), .1), ((1800, 620, 0, .4), 0.)):
+            for keys in ({}, {"fwd": 1}, {"up": 1}):
+                p = self.fly(*perch, heading=heading)
+                p.pitch = math.degrees(math.atan2(perch[1]-612, perch[0]))
+                run(p, .1, **keys)
+                self.assertIsNotNone(p.aim)
+                before = p.x, p.y, p.z
+                for _ in range(60*9):
+                    p.update(1/60, {**IDLE, **keys})
+                    self.assertLess(math.dist(before, (p.x, p.y, p.z)), 45)
+                    before = p.x, p.y, p.z
+                    if p.mode == "perch":
+                        break
+                self.assertEqual(p.mode, "perch", (perch, keys))
+                foot = p.ft["L"][0]
+                self.assertLess(math.dist((p.x+math.cos(p.heading)*foot, p.y, p.z-math.sin(p.heading)*foot), perch[:3]), 1.)
+                if perch[3] == perch[3]:                         # across the railing
+                    self.assertLess(abs(math.cos(p.heading)*math.cos(perch[3])-math.sin(p.heading)*math.sin(perch[3])), .01)
+
+    def test_only_space_lets_go(self):
+        rig = bird.Bird(0).rig
+        for way in (np.nan, math.pi/2):
+            p = self.fly(1500, 600, 0, way)
+            run(p, 6)
+            self.assertEqual(p.mode, "perch")
+            rng = random.Random(5)
+            for _ in range(60):
+                for c in run(p, .3, **{k: int(rng.random() < .4) for k in KEYS[:12] if k not in ("up", "tap")}, yaw=rng.uniform(-6, 6), pitch=rng.uniform(-2, 2)):
+                    pass
+                self.assertTrue(np.isfinite(rig.pose(c)).all())
+                self.assertEqual((p.mode, round(p.y, 3)), ("perch", 599.6))
+                foot = p.ft["L"][0]
+                self.assertLess(math.hypot(p.x+math.cos(p.heading)*foot-1500, p.z-math.sin(p.heading)*foot), 1.)
+            p.pitch = 0.
+            run(p, .1, up=1, tap=1)
+            self.assertEqual(p.mode, "air")
+            run(p, 1.5, fwd=1)
+            self.assertGreater(p.y, 610)
+
+    def test_rocks_to_the_side_that_is_pressed(self):
+        p = self.fly(1500, 600, 0, np.nan)
+        run(p, 8)
+        self.assertGreater(run(p, 1.5, right=1)[-1]["z"], 1)
+        self.assertLess(run(p, 1.5, left=1)[-1]["z"], -1)
+
+    def test_a_move_of_the_mouse_lets_go(self):
+        p = self.fly(2500, 600, 0, np.nan)
+        run(p, .2)
+        self.assertIsNotNone(p.aim)
+        run(p, .3, yaw=2.5)
+        self.assertIsNone(p.aim)
+        run(p, 2, fwd=1)
+        self.assertEqual(p.mode, "air")
+
+    def test_no_marker_behind_a_wall_or_when_off(self):
+        p = self.fly(2000, 600, 0, np.nan, wall=lambda x, z, y: 900 < x < 1100)
+        run(p, .1)
+        self.assertIsNone(p.mark)
+        p = self.fly(2000, 600, 0, np.nan, magnetism=0.)
+        run(p, .1)
+        self.assertIsNone(p.mark)
+
+    def test_a_broken_perch_drops_the_bird(self):
+        p = self.fly(1500, 600, 0, np.nan)
+        run(p, 6)
+        p.perches = lambda x, z: np.zeros((0, 4))
+        run(p, 1.5)
+        self.assertNotEqual(p.mode, "perch")
+
+    def test_the_marker_is_where_the_lens_shows_it(self):
+        from sandboxes.activities.pigeon.vision import Vision
+        v = Vision()
+        for v.option in (0, 1, 2):
+            for spread in (0., .3, .5, 1.):
+                v.update(0, 0, 16, 9, False, 1., spread)
+                a, b, _, _ = v.spread
+                side, edge, up, down = v.reach
+                for px in (-.9, -.6, -.52, .1, .55, .8):
+                    for py in (-.7, 0, .5):
+                        if v.option == 0:
+                            yaw, pitch = side*px*(a+(1-a)*px*px), (edge+((down if py < 0 else up)-edge)*(1-px*px))*py
+                        elif v.option == 1:
+                            yaw = side*px*(1+b*(.65+abs(px)*(abs(px)-1.65)))
+                            pitch = (edge+((down if py < 0 else up)-edge)*(1-px*px))*py*(.8+.12*(.5+.5*math.cos(math.tau*px))+.08*py*py)
+                        else:
+                            t = math.tan(math.radians(39))
+                            yaw = math.atan(px*t*16/9)
+                            pitch = math.atan(py*t*math.cos(yaw))
+                        got = v.place(math.cos(yaw)*math.cos(pitch), math.sin(yaw)*math.cos(pitch), math.sin(pitch), 78, v.option < 2)
+                        self.assertLess(math.dist(got, (px, py)), .02, (v.option, spread, px, py))
+
+
 class VisionTest(unittest.TestCase):
     def test_bent_picture_never_leaves_the_drawn_one(self):
         from sandboxes.activities.pigeon.vision import Vision
@@ -137,16 +239,13 @@ class VisionTest(unittest.TestCase):
             for wide in (.6, .8, 1., 1.2, 1.4):
                 for spread, v.option in ((s, o) for s in np.linspace(0, 1, 11) for o in (0, 1)):
                     v.update(0, 0, *shape, False, wide, spread)
-                    a, c, w, _ = v.spread
+                    a, b, _, _ = v.spread
                     side, edge, up, down = v.reach
-                    turn = px*(a+(1-a)*px**2)
+                    turn = px*(1+b*(.65+abs(px)*(abs(px)-1.65))) if v.option else px*(a+(1-a)*px**2)
                     self.assertTrue((np.diff(turn, axis=1) > 0).all())
-                    q = np.abs(px)*2-1
-                    r = q*q+py*py*.7
+                    yaw, pitch = side*turn, (edge+(np.where(py < 0, down, up)-edge)*(1-px**2))*py
                     if v.option:
-                        yaw, pitch = np.sign(px)*side*(c+w*q*(.86+.14*r)), edge*py*(.88+.12*r)
-                    else:
-                        yaw, pitch = side*turn, (edge+(np.where(py < 0, down, up)-edge)*(1-px**2))*py
+                        pitch = pitch*(.8+.12*(.5+.5*np.cos(math.tau*px))+.08*py*py)
                     x, y = np.abs(np.tan(yaw)/v.lens[0]).max(), np.abs(np.tan(pitch)/(np.cos(yaw)*v.lens[1])).max()
                     self.assertLess(max(x, y), 1.03, (shape, wide, spread, v.option, x, y))
 

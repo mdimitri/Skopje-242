@@ -14,6 +14,7 @@ from sandboxes.runtime.manager import GOLD, INK, MILK, PAPER, RED, Canvas, text
 
 from .beak import Beak
 from .bird import ASSETS, D2R, SOUNDS, Bird, clamp, ss, turn
+from .perches import Perches
 from .player import Player
 from .solids import Solids
 from .vision import Vision
@@ -22,7 +23,7 @@ HOODS = json.loads((ASSETS / "hoods.json").read_text("utf8"))     # neighbourhoo
 BIRDS = json.loads((ASSETS / "birds.json").read_text("utf8"))
 GESTURES = {rl.KEY_ONE: "peck", rl.KEY_TWO: "coo", rl.KEY_THREE: "ruffle-and-shake", rl.KEY_FOUR: "stretch-left-wing-and-leg",
             rl.KEY_FIVE: "bow-and-coo", rl.KEY_SIX: "preen-left-wing", rl.KEY_SEVEN: "poop", rl.KEY_EIGHT: "scratch-head", rl.KEY_NINE: "yawn"}
-HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење и лет"), ("Space", "скок / држи 1 с за лет"), ("Shift", "трчање / нуркање"), ("S", "кочење и слетување"),
+HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење, лет, нишање на тенко место"), ("Space", "скок / држи 1 с за лет"), ("Shift", "трчање / нуркање"), ("S", "кочење и слетување"), ("Слетај", "гледај половина секунда во место и гулабот сам слетува"),
         ("F", "лебдење"), ("Q E X Z", "буре, салто, вител"), ("Alt", "слободен поглед"), ("1 – 9", "колвање, гугање, чистење…"), ("B", "друг вид очи"),
         ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("O", "подесувања"), ("Esc", "друго маало"))
 EYES, CHASE, TOP = range(3)
@@ -238,6 +239,7 @@ class Roam:
         self.body = {k: getattr(w, k) for k in ("x", "y", "az", "z", "h", "lx", "ly", "health", "vx", "vy")} if home else None
         self.vision, self.above = Vision(), 9.
         self.city, self.solids, self.ride, self.low = City(c.world), Solids(c.world), None, 1.
+        self.perches = Perches(c.world)
         self.bird, self.next, self.leave, self.view = None, None, False, EYES
         self.back, self.help_t, self.time, self.fov, self.jump_fov, self.was = 95., 22., 0., 78., True, "ground"
         self.drops, self.splats, self.sounds, self.high = [], [], {}, False
@@ -270,8 +272,13 @@ class Roam:
         def magnet(x, z, y):
             m = self.solids.magnet(x*k, z*k, y*k)
             return m and (m[0]/k, m[1]/k)
+
+        def perches(x, z):
+            q = self.perches.near(x*k, z*k).copy()
+            q[:, :3] /= k
+            return q
         self.p = Player(self.bird.meta, lambda x, z, y: self.floor(x*k, z*k, y*k)[0]/k, lambda x, z, y: self.wall(x*k, z*k, y*k+.16),
-                        lambda x, z, y: city.w.wet(x*k, z*k, y*k), ((city.w.hx-12)/k, (city.w.hy-12)/k), magnet, self.rng)
+                        lambda x, z, y: city.w.wet(x*k, z*k, y*k), ((city.w.hx-12)/k, (city.w.hy-12)/k), magnet, self.rng, perches)
         if self.home:
             x, z = self.home
             y, heading = city.floor(x, z, city.w.ground_y(x, z)+1.5), self.rng.uniform(-math.pi, math.pi)
@@ -362,7 +369,7 @@ class Roam:
 
     def gesture(self, name):
         p = self.p
-        if (p.mode == "ground" or name == "poop") and not any(o[0] == name for o in p.over):
+        if (p.mode == "ground" or name == "poop" or p.mode == "perch" and name != "stretch-left-wing-and-leg") and not any(o[0] == name for o in p.over):
             p.play(name)
 
     def update(self, dt, inp):
@@ -378,7 +385,7 @@ class Roam:
                 if was.get(name, 0) <= e["t"] < t:
                     self.play(e["n"], e.get("g", 1), e.get("p", 1))
             if name == "poop" and was.get(name, 0) < .55 <= t:
-                h, v = p.heading, p.v*math.cos(p.gamma*D2R) if p.mode != "ground" else 0
+                h, v = p.heading, p.v*math.cos(p.gamma*D2R) if p.mode not in ("ground", "perch") else 0
                 x, _, z = p.world(-9, 0)
                 self.drops.append([x*k, (p.y+6)*k, z*k, math.cos(h)*v*k, p.vy*k if p.mode != "ground" else 0, -math.sin(h)*v*k])
         for d in self.drops:
@@ -393,12 +400,15 @@ class Roam:
                 d[1] = -1e9
         self.drops = [d for d in self.drops if d[1] > -1e8]
         self.low += ((p.mode != "air")-self.low)*(1-math.exp(-4*dt))
-        self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 20.)*self.low, self.c.cfg.get("pigeon_legs", 1.))
+        self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 10.4)*self.low*(.35 if p.mode == "perch" and not p.rail else 1.), self.c.cfg.get("pigeon_legs", .32))
         self.pose = pose
 
     def carry(self, dt):
         """The city has moved: a bird on a roof, on a train or on somebody's head goes along, and a bird in the way is pushed aside."""
         p, k, ride = self.p, self.k, self.ride
+        if p.mode in ("grab", "perch"):                          # nothing down there reaches it
+            self.ride, self.was = None, "air"
+            return
         now = ride and self.solids.again(ride)
         if now and p.mode != "air":
             f = ss(0, .5, p.ld["t"]) if p.mode == "land" else 1.
@@ -443,7 +453,7 @@ class Roam:
         def at(q):
             x, _, z = p.world(q[0], q[2])
             return np.array((x, p.y+q[1]+up, z))
-        wide = None
+        wide, p.tilt = None, 0.
         if self.view == TOP:
             t = np.array((p.x, p.y+8, p.z))
             look, eye, near = t, t+(0, self.above/k, 0), .3
@@ -463,13 +473,14 @@ class Roam:
             look, top, near = t, np.array((0., 1, 0)), .12
         else:
             head, sway = at(rig.P[rig.id["head"]]), self.c.cfg.get("pigeon_sway", 1.)
-            if p.mode == "ground":                               # half of the head bob reaches the eyes
+            if p.mode in ("ground", "perch"):                    # half of the head bob reaches the eyes
                 x, y, _ = self.pose["H"]
                 head = at((p.hx, y, 0))*(1-.5*sway)+head*.5*sway
             # the eyes rest a little below the horizon, less so in the air or when the bird looks up or straight down
             low, g, air = self.low, p.glance, self.c.cfg.get("pigeon_tilt_air", .45)
             tilt = self.c.cfg.get("pigeon_tilt", -24.)*(air+(1-air)*low)*(1-ss(25, 75, abs(p.pitch)))
-            m = (.4*low+.15)*sway
+            p.tilt = tilt
+            m = (.4*low+.15)*sway*(p.aim is None)
             q = turn((0, 1, 0), yaw+g[0]*m*D2R-math.pi/2) @ turn((1, 0, 0), (p.pitch+tilt+g[1]*m+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
             # on foot the eyes sit further back and higher than on the real head, and they never dip into the body
             tall = low*ss(9, 17, self.pose["H"][1])
@@ -489,7 +500,7 @@ class Roam:
             self.fov = fov if self.jump_fov else self.fov+(fov-self.fov)*(1-math.exp(-6*dt))
             self.jump_fov = False
         V = rl.Vector3
-        cam = rl.Camera3D(V(*(eye*k)), V(*(look*k)), V(*top), self.fov, rl.CAMERA_PERSPECTIVE)
+        cam = self.cam = rl.Camera3D(V(*(eye*k)), V(*(look*k)), V(*top), self.fov, rl.CAMERA_PERSPECTIVE)
         return cam, near
 
     def draw(self, renderer):
@@ -509,7 +520,7 @@ class Roam:
         self.bird.draw(renderer.motion, rl.Matrix(*m.ravel().tolist()), shadow, self.view == EYES)
         beak = self.c.cfg.get("pigeon_beak", 1.)
         if self.view == EYES and beak > .05:
-            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov), beak, self.c.cfg.get("pigeon_beak_y", .48))
+            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov), beak, self.c.cfg.get("pigeon_beak_y", .67))
         for x, y, z, *_ in self.drops:
             rl.draw_sphere((x, y, z), .006, rl.RAYWHITE)
         for i, (x, y, z, r) in enumerate(self.splats):
@@ -521,6 +532,7 @@ class Roam:
         r, cfg, wx = c.renderer, c.cfg, c.wx
         self.time += dt
         self.cover_t += dt
+        p.magnetism = cfg.get("pigeon_snap", 1.)
         p.lively, p.lean = cfg.get("pigeon_fidget", 1.), cfg.get("pigeon_roll", 1.)
         if rl.is_key_pressed(rl.KEY_ESCAPE):
             if self.home:
@@ -556,7 +568,7 @@ class Roam:
         fast = clamp(p.v/2600) if p.mode != "ground" else 0
         c.aud.loop("amb_wind_high", .08*clamp(y-c.world.ground_y(x, z), 0, 20)/20+.3*fast, .85+.5*fast)
         if self.wind:                                            # air past the ears: soft when gliding, fuller in a dive
-            air = 0. if p.mode == "ground" else .10+.42*fast**.8
+            air = 0. if p.mode in ("ground", "perch") else .10+.42*fast**.8
             self.gust += (air-self.gust)*(1-math.exp(-3*dt))
             rl.set_music_volume(self.wind, clamp(cfg.get("pigeon_wind", 1.)*self.gust*(1+.18*math.sin(self.time*.9)*math.sin(self.time*.37))*c.aud.master*c.aud.bus["sfx"]))
             rl.set_music_pitch(self.wind, .85+.45*fast)
@@ -604,7 +616,7 @@ class Roam:
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
         t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
-        self.vision.look, self.vision.blink = tuple(cfg.get("pigeon_"+a, b) for a, b in (("color", 1.), ("light", 1.), ("sharp", .5), ("uv", 1.))), cfg.get("pigeon_blink", 1.)
+        self.vision.look, self.vision.blink = tuple(cfg.get("pigeon_"+a, b) for a, b in (("color", 1.), ("light", 1.), ("sharp", .5))), cfg.get("pigeon_blink", 1.)
         self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.),
                            cfg.get("pigeon_spread", .5), cfg.get("pigeon_edge", 1.))
         cam, near = self.camera(dt)
@@ -645,7 +657,7 @@ class Roam:
             c.guard.run("spray", c.spray, dt, x, z)
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
         present.warp = self.vision.warp if self.view == EYES else None
-        present.detail = cfg.get("pigeon_res", 1.3) if self.view == EYES else 1.     # from the next frame on
+        present.detail = cfg.get("pigeon_res", 1.) if self.view == EYES else 1.     # from the next frame on
         rl.begin_drawing()
         present.reflections.prepare(cam, key, r.farview, dark)
         present.begin(True)
@@ -681,6 +693,54 @@ class Roam:
             rl.end_drawing()
         st.update(want, True, 14. if self.cover else 4.)
 
+    def on_screen(self, q, sw, sh):
+        """Pixel of a point of the world, or None."""
+        c = self.cam
+        a, b, t = (np.array((v.x, v.y, v.z)) for v in (c.position, c.target, c.up))
+        f = (b-a)/np.linalg.norm(b-a)
+        s = np.cross(f, t)
+        s /= np.linalg.norm(s)
+        d = np.asarray(q)[:3]-a
+        at = self.vision.place(float(d @ f), float(d @ s), float(d @ np.cross(s, f)), self.fov, self.view == EYES and self.jump_fov)
+        return at and (sw*(at[0]+1)/2, sh*(1-at[1])/2)
+
+    def marks(self, sw, sh, u, write):
+        """Слетај: the perch or the landable place ahead. The ring closes in as the bird flies to it."""
+        p = self.p
+        self.ring = 0. if p.mark is None else min(1., getattr(self, "ring", 0.)+rl.get_frame_time()*6)
+        gold, milk = rl.Color(*GOLD), rl.Color(255, 252, 235, 255)
+        if p.mode == "perch" and p.landT < 6:
+            s, f = "A D: нишање     глувче: разгледување     Space: полетување", int(22*u)
+            w, a = font.measure_text(s, f, True), min(1., 6-p.landT)
+            rl.draw_rectangle_rounded((sw/2-w/2-16*u, sh-120*u, w+32*u, 42*u), .4, 6, rl.Color(18, 24, 24, int(150*a)))
+            write(s, sw/2-w/2, sh-114*u, f, rl.fade(milk, a), True)
+        if p.mark is None:
+            return
+        at = self.on_screen(p.mark[:3]*self.k, sw, sh)
+        if not at:
+            return
+        (x, y), held = at, p.aim is not None
+        d = math.dist(p.mark[:3], (p.x, p.y, p.z))*self.k
+        color = gold if held else milk
+        r = (13+17*clamp(d/25) if held else 30+2.5*math.sin(self.time*5))*u
+        rl.draw_ring((x, y), r+1.5*u, r+6.5*u, 0, 360, 40, rl.Color(10, 14, 14, 120))
+        if p.soft:                                               # an ordinary place: the circle fills while the bird keeps looking at it
+            rl.draw_ring((x, y), r+1.5*u, r+3.5*u, 0, 360, 48, rl.fade(milk, .45*self.ring))
+            rl.draw_ring((x, y), r, r+5*u, -90, -90+360*p.ready, 48, rl.fade(gold, self.ring))
+        for i in range(0 if p.soft else 4):                      # four arcs that turn, closed once it holds
+            a = i*90+(0 if held else self.time*40)
+            rl.draw_ring((x, y), r, r+5*u, a, a+(90 if held else 58), 16, color)
+        rl.draw_circle_v((x, y), 3.5*u, color)
+        s, f, m = "Слетај", int((32 if held else 26)*u), f"{d:.0f} м"
+        w, w2 = font.measure_text(s, f, True), font.measure_text(m, int(19*u), False)
+        x0 = clamp(x-(w+w2+10*u)/2, 14*u, sw-w-w2-24*u)
+        y0 = y-r-(62 if held else 54)*u
+        if y0 < 100*u:
+            y0 = y+r+16*u
+        rl.draw_rectangle_rounded((x0-13*u, y0-4*u, w+w2+36*u, f+16*u), .45, 8, rl.Color(18, 24, 24, 205 if held else 150))
+        write(s, x0, y0, f, color, True)
+        write(m, x0+w+10*u, y0+f-int(19*u)+1*u, int(19*u), milk)
+
     def hud(self, sw, sh, dt, h):
         p, u = self.p, sh/1080
 
@@ -690,6 +750,7 @@ class Roam:
         def write(s, x, y, size, color, bold=False):
             font.draw_text(s, x, y, size, color, bold)
             return font.measure_text(s, size, bold)
+        self.marks(sw, sh, u, write)
         size = int(26*u)
         speed = f"{abs(p.v)*self.k*3.6:.0f} км/ч"
         up = f"{h:.0f} м" if h > .5 else ""

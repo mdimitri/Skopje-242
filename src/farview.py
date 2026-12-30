@@ -60,13 +60,17 @@ out vec4 finalColor;
   float l = length(n);
   n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
   if(dot(n, wetView - wp) < 0.0) n = -n;
-  vec4 texel = texture(texture0,uv);
+  vec4 texel;
+  if(col.a < .5 && fade.w >= 0. && uv.y >= 0.){
+    vec3 sampleAt = treeSample(uv,vec2(textureSize(texture0,0)));
+    texel = textureLod(texture0,sampleAt.xy,sampleAt.z);
+  }else texel = texture(texture0,uv);
   vec3 c = texel.rgb*colDiffuse.rgb*col.rgb;
   if(uv.y < -4096. && fract(-uv.y) > .8){                // cast bronze carries its normal as colour (ultrabld)
     c = col.a*mix(vec3(1.,.72,.45),vec3(.76,.86,.72),uv.x/.6);
     n = normalize(col.rgb*2.-1.);
   } else if(col.a < .5){
-    if(texel.a < .45 || farFade(wp.xz,fade) || edgeOnTree(uv,n,wetView-wp)) discard;
+    if(texel.a < .42 || farFade(wp.xz,fade) || edgeOnTree(uv,n,wetView-wp)) discard;
     // A canopy faces the sky even when its sprite turns with the camera.
     finalColor = vec4(farLight(c,vec3(0,1,0),1.+.35*moonFill),1.);
     return;
@@ -200,30 +204,47 @@ class FarView:
         self.shader = None
         self.idx = None
         self.sph = {}
-        self.captures = None
+        self.captures = self.skyline = None
         self._retain = set()
         self.roots = {}
         self.gpu = self.forest = self.instances = None
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
             from buildinglod import Captures
+            from renderer_v2.skyline_meshes import SkylineMeshes
             self.captures = Captures(world, textures)
+            self.skyline = SkylineMeshes(world, textures)
 
-    def prepare(self, pos, fr, far, near=()):
+    def prepare(self, pos, fr, far, near=(), fade_width=FADE):
         """GPU captures must finish before entering the scene's 3D pass."""
-        if self.captures is None or time.perf_counter() < self.captures.next_capture:
+        if self.captures is None:
+            return
+        now = time.perf_counter()
+        if now < self.skyline.next_selection and now < self.captures.next_capture:
+            self.skyline.advance()
             return
         self._plan(pos[0], pos[1], NEAR_BAND, far)
         vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
-        self._vis_cache = (fr.p, fr.f, vis, self._items)
+        self._vis_cache = (fr.p, fr.f, fr.th, fr.tv, fr.far, vis, self._items)
+        if now >= self.skyline.next_selection:
+            self.skyline.select((self._items[i] for i in vis), near, fr, far-fade_width)
+            self.skyline.next_selection = now + .08
+        self.skyline.advance()
+        if time.perf_counter() < self.captures.next_capture:
+            return
         # What is on screen first, then the rest of the ring (off screen), last the chunks still shown as full meshes: all before they are needed.
         seen = set(vis)
-        rank = [2 if k in near else 0 if i in seen else 1 for i, k in enumerate(self._items)]
-        self.captures.prepare([self._items[i] for i in sorted(range(len(rank)), key=rank.__getitem__)])
+        priorities = ([], [], [])
+        for i,k in enumerate(self._items):
+            if len(k) != 2 or k in self.skyline.selected:
+                continue
+            priorities[2 if k in near else 0 if i in seen else 1].append(k)
+        self.captures.prepare(priorities[0]+priorities[1]+priorities[2])
 
     def close(self):
         self._ex.shutdown(cancel_futures=True)
         if self.captures is not None:
             self.captures.close()
+            self.skyline.close()
         for pair in self._partial.values():
             self._free(pair)
         self._partial.clear()
@@ -578,12 +599,14 @@ class FarView:
         if self.captures is not None:
             self.captures.set_fade(fade)
         self._plan(pos[0], pos[1], NEAR_BAND, far)
+        if self.skyline:
+            self.skyline.queue.clear()
         items = self._items
         if not items:
             return 0
         vc = getattr(self, "_vis_cache", None)
-        if vc is not None and vc[0] == fr.p and vc[1] == fr.f and vc[3] is items:      # the plan may have been rebuilt since: indices then point at other chunks
-            vis = vc[2]
+        if vc is not None and vc[:5] == (fr.p, fr.f, fr.th, fr.tv, fr.far) and vc[6] is items:      # the plan may have been rebuilt since: indices then point at other chunks
+            vis = vc[5]
         else:
             vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
         visible = [items[i] for i in vis if items[i] not in skip]
@@ -621,7 +644,14 @@ class FarView:
         for k in resident:
             if indirect and k not in captures:
                 continue
-            if caps is not None and len(k) == 2:
+            if self.skyline and k in self.skyline.selected and k in self.skyline.ready:
+                if cull_on:
+                    RL.rlDisableBackfaceCulling()
+                    cull_on = False
+                self.skyline.queue.append(k)
+                replaced.add(k)
+                n += len(self.skyline.ready[k])
+            elif caps is not None and len(k) == 2:
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
