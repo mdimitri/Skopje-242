@@ -2298,7 +2298,7 @@ def main():
             if (c.x - fxs) ** 2 + (c.y - fys) ** 2 < 70 ** 2:
                 particles.tailpipe(c, dt, traffic=True)
 
-    def spray(dt):
+    def spray(dt, cam_x, cam_y):
         if sim.car is not None:
             particles.wheel_spray(sim.car, dt, wx.wetness, sim.clock.dark, True)
         # Reserve space for player effects and blasts even on low detail.
@@ -2683,7 +2683,7 @@ def main():
         from sandboxes.activities.pigeon import game as pigeon_game
         return pigeon_game.begin(
             code, home, sim=sim, world=world, renderer=renderer, streamer=streamer, present=present, particles=particles, popups=popups, aud=aud,
-            night=night, sunshadow=sunshadow, selfie=selfie, cockpit=cockpit, guard=guard, river=vardar, afloat=afloat, wx=wx, cfg=cfg, ring_want=ring_want, handle_events=handle_events,
+            night=night, sunshadow=sunshadow, selfie=selfie, cockpit=cockpit, guard=guard, river=vardar, afloat=afloat, spray=spray, wx=wx, cfg=cfg, ring_want=ring_want, handle_events=handle_events,
             handle_audio=handle_audio, time=lambda: t_game, apply=apply_cfg)
     if res_.startswith("pigeon"):
         sim.pigeon = pigeon_begin(res_)
@@ -3723,7 +3723,7 @@ def main():
         guard.run("river", vardar.update, cam, dt, t_game, afloat.probes)
         guard.run("rainwater", runoff.pools.update, world, cam.position.x, cam.position.z, dt, wx.rain, wx.wetness)
         if not (indoor_ or roof_) and wx.wetness > 0.05:
-            guard.run("spray", spray, dt)
+            guard.run("spray", spray, dt, cam_x, cam_y)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")

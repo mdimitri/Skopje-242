@@ -596,6 +596,7 @@ class Roam:
 
     def render(self, sw, sh, dt, x, y, z):
         import gl3d
+        import runoff
         import smog
         import weather
         from render import Frustum
@@ -639,6 +640,9 @@ class Roam:
         gl3d.weather_frame(cam.position, wx.wetness, wx.rain, dark, t, r.sun, haze, hour, wx.cloud, cfg.get("haze_k", 1.), cfg.get("haze_g", 1.),
                            cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
         c.guard.run("river", c.river.update, cam, dt, t, c.afloat.probes)
+        c.guard.run("rainwater", runoff.pools.update, world, cam.position.x, cam.position.z, dt, wx.rain, wx.wetness)
+        if wx.wetness > .05:
+            c.guard.run("spray", c.spray, dt, x, z)
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
         present.warp = self.vision.warp if self.view == EYES else None
         present.detail = cfg.get("pigeon_res", 1.3) if self.view == EYES else 1.     # from the next frame on
@@ -659,6 +663,7 @@ class Roam:
             c.guard.run("river flecks", c.river.draw, cam, dark)
             c.guard.run("river mist", c.afloat.haze, sim, cam, dark, sim.clock.day)
             r.draw_fountains(cam, rect, dark, t)
+            c.guard.run("runoff", r.draw_runoff, cam, rect, dark, t)
             if c.particles.p or c.particles.jets:
                 c.particles.draw(cam, dark)
             weather.draw_rainbow(cam, hour, dark, wx.rain, wx.cloud, wx.wetness)
