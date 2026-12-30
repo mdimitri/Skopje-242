@@ -99,6 +99,10 @@ class Motion:
         same = old and old[0] == pose and old[2] == vao and old[3] is generation
         morph = (old and not same and topology is not None and topology == old[4]
                  and LIVE.get(old[2]) is old[3] and deform >= 0)
+        previous = old[1] if same or morph else self.zero
+        if driver:
+            driver.actor(mesh,material,matrix,loc,previous,deform if morph else -1,old[5] if morph else 0)
+            return
         if morph:
             rl.rl_enable_vertex_array(vao)
             rl.rl_enable_vertex_buffer(old[5])
@@ -107,17 +111,13 @@ class Motion:
             rl.rl_disable_vertex_buffer()
             rl.rl_disable_vertex_array()
             rl.set_shader_value(shader,deform,rl.ffi.new("int *",1),rl.SHADER_UNIFORM_INT)
-        previous = old[1] if same or morph else self.zero
         try:
-            if driver:
-                driver.actor(mesh,material,matrix,loc,previous)
-            else:
-                RL.SetShaderValueMatrix(shader, loc, previous)
-                RL.rlActiveDrawBuffers(2)
-                try:
-                    RL.DrawMesh(mesh,material,transform)
-                finally:
-                    RL.rlActiveDrawBuffers(1)
+            RL.SetShaderValueMatrix(shader, loc, previous)
+            RL.rlActiveDrawBuffers(2)
+            try:
+                RL.DrawMesh(mesh,material,transform)
+            finally:
+                RL.rlActiveDrawBuffers(1)
         finally:
             if morph:
                 rl.set_shader_value(shader,deform,rl.ffi.new("int *",0),rl.SHADER_UNIFORM_INT)

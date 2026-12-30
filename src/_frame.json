@@ -1,6 +1,6 @@
 {
- "binary": "ead79fd3a2c66c52b6473afd14664162b63324c2",
- "pyx": "74b480328701f002d5bae2ec86b7c18e7a4e3f0d",
+ "binary": "f74a81c690a0a10da6d2be65939307db5bf0b1d3",
+ "pyx": "756440aef869b5e788833768eb0aaee2682d1e41",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
@@ -42,7 +42,7 @@
    "browsers": "8e531d03abbad8f5a60d173ab45e84d2c0cb2a6a"
   },
   "motion": {
-   "draw": "ec12c0e8ab5c1ebc7b90c7b4908676346ed7c3ef"
+   "draw": "1697371c6374c6ff1f2bbf586a5600d74c8dc80e"
   },
   "night": {
    "_proj": "e23a0598e6cb29fbaf75b008b74337b79a7f9786",

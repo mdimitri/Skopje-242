@@ -309,6 +309,12 @@ cdef class Draw:
     cdef public long calls
     cdef void (*draw_mesh)(Mesh, Material, Matrix) noexcept
     cdef void (*previous)(Shader, int, Matrix) noexcept
+    cdef void (*set_value)(Shader,int,void*,int) noexcept
+    cdef void (*buffer)(unsigned int) noexcept
+    cdef void (*unbuffer)() noexcept
+    cdef void (*attribute)(unsigned int,int,int,cbool,int,int) noexcept
+    cdef void (*enable_attr)(unsigned int) noexcept
+    cdef void (*disable_attr)(unsigned int) noexcept
     cdef void (*targets)(int) noexcept
     cdef void (*texture_slot)(int) noexcept
     cdef void (*texture)(unsigned int) noexcept
@@ -340,6 +346,12 @@ cdef class Draw:
         self.draw_mesh = <void (*)(Mesh,Material,Matrix) noexcept><uintptr_t>entry("DrawMesh")
         self.previous = <void (*)(Shader,int,Matrix) noexcept><uintptr_t>entry("SetShaderValueMatrix")
         self.targets = <void (*)(int) noexcept><uintptr_t>entry("rlActiveDrawBuffers")
+        self.set_value = <void (*)(Shader,int,void*,int) noexcept><uintptr_t>entry("SetShaderValue")
+        self.buffer = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableVertexBuffer")
+        self.unbuffer = <void (*)() noexcept><uintptr_t>entry("rlDisableVertexBuffer")
+        self.attribute = <void (*)(unsigned int,int,int,cbool,int,int) noexcept><uintptr_t>entry("rlSetVertexAttribute")
+        self.enable_attr = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableVertexAttribute")
+        self.disable_attr = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlDisableVertexAttribute")
         self.texture_slot = <void (*)(int) noexcept><uintptr_t>entry("rlActiveTextureSlot")
         self.texture = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableTexture")
         self.untexture = <void (*)() noexcept><uintptr_t>entry("rlDisableTexture")
@@ -439,12 +451,34 @@ cdef class Draw:
             self.targets(1)
             self.active_buffers = 1
 
-    def actor(self, mesh, material, transform, int loc=-1, old=None):
+    cdef void pose_stream(self, unsigned int vao, unsigned int vbo, bint enable) noexcept:
+        self.vao(vao)
+        self.buffer(vbo)
+        self.attribute(7,3,0x1406,False,0,0)  # previousVertex, GL_FLOAT
+        if enable:
+            self.enable_attr(7)
+        else:
+            self.disable_attr(7)
+        self.unbuffer()
+        self.unvao()
+
+    def actor(self, mesh, material, transform, int loc=-1, old=None,
+              int deform=-1, unsigned int previous_vbo=0):
         cdef Mesh *m = <Mesh*>self.ptr(mesh)
         cdef Material *mat = <Material*>self.ptr(material)
         cdef Matrix *pose = <Matrix*>self.ptr(transform)
+        cdef Matrix prev
+        cdef unsigned int vao, current_vbo
+        cdef int value, kind
         if loc >= 0:
-            self.previous(mat.shader, loc, (<Matrix*>self.ptr(old))[0])
+            prev = (<Matrix*>self.ptr(old))[0]
+            if deform >= 0:
+                # Finish all Python access before borrowing the previous buffer.
+                vao, current_vbo = mesh.vaoId, mesh.vboId[0]
+                value, kind = 1, self.rl.SHADER_UNIFORM_INT
+                self.pose_stream(vao,previous_vbo,True)
+                self.set_value(mat.shader,deform,&value,kind)
+            self.previous(mat.shader, loc, prev)
             if self.batch_motion:
                 if self.active_buffers != 2:
                     self.targets(2)
@@ -454,6 +488,11 @@ cdef class Draw:
                 self.targets(2)
                 self.draw_mesh(m[0], mat[0], pose[0])
                 self.targets(1)
+            if deform >= 0:
+                value = 0
+                self.set_value(mat.shader,deform,&value,kind)
+                # Disabled attributes still retain a reference to their VBO.
+                self.pose_stream(vao,current_vbo,False)
         else:
             if self.active_buffers != 1:
                 self.targets(1)

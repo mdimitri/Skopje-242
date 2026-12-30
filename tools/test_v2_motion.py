@@ -29,7 +29,7 @@ def check():
     from renderer_v2.motion import TOPOLOGY
     bent=gl3d.make_model([(-4,-3,0),(4,-3,0),(1,4,0)],np.zeros((3,2)),np.full((3,4),255))
     gl3d.object_detail(bent,"character")
-    for frame in range(5):
+    for frame in range(7):
         p.activate(240,150,frame<3)
         p.hdr_adapt = 1 <= frame <= 3
         rl.begin_drawing()
@@ -50,10 +50,23 @@ def check():
         vp=rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
         p.motion.begin(vp)
         transform=rl.matrix_translate(-1 if frame==0 else 0,0,0)
-        active = bent if frame==4 else model
+        active = bent if frame in (4,5) else model
         if frame>=3:
             TOPOLOGY[active.meshes[0].vaoId] = (1,3)
-        p.motion.draw(active.meshes[0],active.materials[0],transform,"car",max(1,frame))
+        if frame in (4,5):
+            p.motion.begin_pass()
+        p.motion.draw(active.meshes[0],active.materials[0],transform,"car",4 if frame==5 else max(1,frame))
+        if frame in (4,5):
+            p.motion.end_pass()
+        if frame in (4,6) and sys.platform == "win32":
+            from renderer_v2.native import gl, c, U, P, I
+            attr = gl("glGetVertexAttribiv",None,U,U,P)
+            rl.rl_enable_vertex_array(active.meshes[0].vaoId)
+            enabled, buffer = I(-1), I()
+            attr(7,0x8622,c.byref(enabled))  # GL_VERTEX_ATTRIB_ARRAY_ENABLED
+            attr(7,0x889F,c.byref(buffer))   # GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING
+            rl.rl_disable_vertex_array()
+            assert enabled.value == 0 and buffer.value == active.meshes[0].vboId[0]
         rl.end_mode_3d()
         p.camera=(vp,(.2,100.),False,cam.position,v(0,0,-1),0,0.,0.)
         p.ui_layer()
@@ -66,6 +79,10 @@ def check():
             np.testing.assert_allclose(motion,[.392,.5,5.,1.],atol=.01)
         elif frame==4:
             assert .44<motion[0]<.47 and motion[2]==5
+        elif frame==5:
+            np.testing.assert_allclose(motion,[.5,.5,5.,1.],atol=.01)
+        elif frame==6:
+            assert .53<motion[0]<.56 and motion[2]==5
         else:
             assert motion[2]<0
         assert p.resolved.width==240 and p.resolved.height==150
