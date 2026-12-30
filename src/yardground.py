@@ -61,6 +61,20 @@ def noise(x, z, size, salt):
     return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
 
 
+def _grid_noise(xs, zs, size, salt):
+    # Evaluate each lattice corner once. Interpolate horizontally on the
+    # lattice rows before expanding to all output rows, in noise() order.
+    x, z = xs / size, zs / size
+    ix, iz = np.floor(x).astype(np.int64), np.floor(z).astype(np.int64)
+    u, v = x - ix, z - iz
+    u, v = u*u*(3-2*u), v*v*(3-2*v)
+    values = _hash(np.arange(ix[0],ix[-1]+2),np.arange(iz[0],iz[-1]+2)[:,None],salt)
+    i, j = ix-ix[0], iz-iz[0]
+    left = values[:,i]
+    rows = left + (values[:,i+1]-left)*u
+    return rows[j]*(1-v[:,None]) + rows[j+1]*v[:,None]
+
+
 def wear(x, z):
     """0 sound .. 1 neglected paving: some stretches are good, others are not.  gl3d.OBJECT_FS computes the same."""
     return np.clip((.6 * noise(x, z, 17., 31) + .4 * noise(x, z, 5., 32) - .28) / .44, 0, 1)
@@ -695,9 +709,10 @@ def pixels(w, ox, oy, span, res=.5):
     f = p / 4 - k
     rows = far[k] * (1 - f)[:, None] + far[k + 1] * f[:, None]
     far = rows[:, k] * (1 - f) + rows[:, k + 1] * f
-    x, z = np.meshgrid(ox + p, oy + p)
-    edge = np.clip((REACH + 8 * (noise(x, z, 9, 1) - .5) - far) / 2.5, 0, 1)
-    wear = .55 * noise(x, z, 7.5, 2) + .3 * noise(x, z, 2.3, 3) + .15 * noise(x, z, .9, 4)
+    xs, zs = ox+p, oy+p
+    x, z = np.meshgrid(xs, zs, copy=False)
+    edge = np.clip((REACH + 8 * (_grid_noise(xs, zs, 9, 1) - .5) - far) / 2.5, 0, 1)
+    wear = .55 * _grid_noise(xs, zs, 7.5, 2) + .3 * _grid_noise(xs, zs, 2.3, 3) + .15 * _grid_noise(xs, zs, .9, 4)
     out = np.zeros((n, n, 4), "B")
     out[..., :3] = LAWN
     out[..., 3] = 255 * edge * np.clip((.62 - wear) / .09, 0, 1)

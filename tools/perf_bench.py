@@ -11,6 +11,7 @@ Wraps the game from outside (zero game code modifications required for baselines
 import argparse
 from contextlib import contextmanager
 import cProfile
+import math
 import ctypes
 import json
 import os
@@ -46,7 +47,12 @@ ap.add_argument("--settle", type=float, default=4.0, help="--session: seconds le
 ap.add_argument("--own", action="store_true", help="keep the graphics options of settings.json (only resolution, traffic and pedestrians are forced)")
 ap.add_argument("--hidden", action="store_true", help="hidden window, no focus taken")
 ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
+ap.add_argument("--routes", action="store_true", help="1080p chase stress routes with traffic, flight and walking")
 a = ap.parse_args()
+if a.routes:
+    if a.mode != "car" or a.view != "chase":
+        ap.error("--routes starts in chase view by car")
+    a.session = True
 
 rw, rh = (int(v) for v in a.res.lower().split("x"))
 
@@ -213,7 +219,7 @@ def _hw_sampler():
 
 
 if a.session:
-    a.duration = 8 * (a.seg + a.settle)
+    a.duration = (6 if a.routes else 8) * (a.seg + a.settle)
 _hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
 _hw_thread.start()
 
@@ -241,9 +247,9 @@ state = {
 _orig_present_activate = M.present_mod.Present.activate
 
 
-def _wrap_present_activate(self, w, h):
+def _wrap_present_activate(self, w, h, *extra, **options):
     present_ref[0] = self
-    res = _orig_present_activate(self, w, h)
+    res = _orig_present_activate(self, w, h, *extra, **options)
     if state["rt_size"] is None and self.rt is not None:
         state["rt_size"] = [self.rt.texture.width, self.rt.texture.height]
         state["win_size"] = [M.present_mod._orig_w(), M.present_mod._orig_h()]
@@ -311,6 +317,80 @@ STOPS = (("Centar", 41.9961, 21.4316), ("Old Bazaar", 42.0007, 21.4375), ("Karpo
 SEGS = [(n, la, lo, h) for n, la, lo in STOPS for h in (13.0, 22.0)]
 
 
+if a.routes:
+    SEGS = [(label,0,0,13.) for label in ("Jane Sandanski", "Helicopter", "Square", "Star Aerodrom", "Market", "GTC")]
+
+
+def _route_step(sim, i, t):
+    import actors
+    import vehicles
+    from geo import project
+    if state.get("seg") != i:
+        state["seg"] = i
+        print("[route]",SEGS[i][0],flush=True)
+        if i == 0:
+            c = sim.car
+            c.set_health(100.)
+            c.fuel = 1.
+            c.x,c.y,c.h = sim.w.spawn
+            c.vx,c.vy = 23*math.cos(c.h),23*math.sin(c.h)
+            c.w = 0.
+        elif i == 1:
+            sim.car.player_car,sim.car.empty = False,True
+            c = sim.car = actors.Heli(-250.,945.,-.85,vehicles.HELI,0)
+            sim.bodies.append(c)
+            c.player_car,c.empty,c.name = True,False,actors.PLAYER_NAME
+            c.fuel,c.rpm,c.az = 1.,1.,sim.w.ground_y(c.x,c.y)+155.
+            c.vx,c.vy = vehicles.MAX_HELI_SPEED*math.cos(c.h),vehicles.MAX_HELI_SPEED*math.sin(c.h)
+        else:
+            if sim.mode == "car":
+                sim.exit_car(force=True)
+            wk = sim.walker
+            wk.roof = None
+            if i == 2:
+                sim.teleport(266.,152.3)
+                wk.x,wk.y,wk.h = 266.,152.3,0.
+            elif i == 3:
+                sim.teleport(*project(41.9900,21.4650))
+            elif i==4:
+                x,z,h,_,_ = max(sim.w.market_rows,key=lambda row:row[3])
+                sim.teleport(x,z)
+                wk.x,wk.y,wk.h = x,z,h
+            else:
+                with open("assets/buildings/osm_square_gtc_inside/manifest.json",encoding="utf8") as f:
+                    lane = json.load(f)[0]["hall"]["lanes"][0]
+                (x,z,y),(x1,z1,_) = lane[:2]
+                sim.teleport(x,z)
+                wk.x,wk.y,wk.az,wk.h = x,z,y,math.atan2(z1-z,x1-x)
+    sim.clock.hour = 13.
+    cur["seg"],cur["settle"] = i,t<a.settle
+    if i<2:
+        c = sim.car
+        cur["kmh"] = c.speed*3.6
+        if i==1:
+            return dict(throttle=1.,steer=0.)
+        # Stay on the boulevard and steer around slower traffic ahead.
+        x,z,h = sim.w.spawn
+        dx,dz = math.cos(h),math.sin(h)
+        side = (c.y-z)*dx-(c.x-x)*dz
+        lanes = [0.,-3.25,-6.5]
+        def clearance(lane):
+            return min((along for car in sim.traffic.cars
+                        if 0 < (along:=(car.x-c.x)*dx+(car.y-c.y)*dz) < 45
+                        and abs((car.y-z)*dx-(car.x-x)*dz-lane)<2.),default=45.)
+        # A stopped warm-up car may be boxed in at the spawn crossing.
+        if not state.get("lane_start"):
+            best,offset = max((clearance(l),l) for l in lanes)
+            c.x,c.y = x-dz*offset,z+dx*offset
+            state["lane_start"] = True
+            side = offset
+        free,lane = max((clearance(l)-.5*abs(side-l),l) for l in lanes)
+        steer = (lane-side)*.08-1.6*math.sin(c.h-h)
+        return dict(throttle=1. if free>8. else 0.,steer=max(-1.,min(1.,steer)))
+    cur["inside"] = bool(sim.walker.indoor or getattr(sim.walker,"roof",None))
+    return dict(move=(0. if t<4 else .18,1.),run=False)
+
+
 import cpusched  # noqa: E402 - src is on the path by now
 
 
@@ -323,6 +403,8 @@ def _session_step(self, inp):
         if t < d:
             break
         t -= d
+    if a.routes:
+        return dict(dict(inp,handbrake=False,horn=False,run=False),**_route_step(self,i,t))
     name, la, lo, hour = SEGS[i]
     if state.get("seg") != i:
         if state.get("seg") is None or SEGS[state["seg"]][0] != name:
@@ -349,7 +431,9 @@ def _session_step(self, inp):
 def _bench_sim_update(self, dt, inp, steps):
     sim_ref[0] = self
     cur["pmode"], cur["hour"] = self.mode, self.clock.hour
-    if state["measuring"] and a.session:
+    if a.routes and not state["measuring"]:
+        inp = dict(inp,handbrake=True,throttle=0.,steer=0.,horn=False)
+    elif state["measuring"] and a.session:
         inp = _session_step(self, inp)
     elif state["measuring"]:
         elapsed = time.perf_counter() - state["t_m0"]
@@ -424,7 +508,7 @@ gl3d.make_model = _timed_model
 
 def _sub(modname, cls, meth):
     try:
-        C = getattr(__import__(modname), cls)
+        C = getattr(__import__(modname,fromlist=[cls]), cls)
         f0 = getattr(C, meth)
     except (ImportError, AttributeError):
         return
@@ -437,8 +521,13 @@ def _sub(modname, cls, meth):
         try:
             if gpu is not None and modname == "present" and meth == "end":
                 gpu.mark("ui_before_composite")
+            probe = gpu is not None and cls == "Reflections"
+            if probe:
+                gpu.mark("pre_reflection_" + meth)
             with span(tagn):
                 result = f0(*x, **kw)
+            if probe:
+                gpu.mark("reflection_" + meth)
             if modname == "trafficproc" and x[0].ok:
                 worker.update(compute_ms=x[0].ms, wait_ms=x[0].wait_ms)
                 if state["wpid"] is None and getattr(x[0], "proc", None) is not None:
@@ -457,6 +546,7 @@ for module, cls, methods in (
     ("render", "Batch", "flush"),
     ("farview", "FarView", "prepare draw windows"),
     ("present", "Present", "activate begin ui_layer end"),
+    ("renderer_v2.reflections", "Reflections", "prepare capture"),
     ("selfie", "Selfie", "sky haze overlay chase"),
     ("poi", "Pois", "draw"),
     ("fx", "Particles", "draw update"),
@@ -724,6 +814,10 @@ for i_ in sorted({f["seg"] for f in frames}) if a.session else ():
     sft = sorted(f["frame"] for f in sf)
     segments.append({"stop": SEGS[i_][0], "hour": SEGS[i_][3], "frames": len(sf), "fps": round(1000.0 / statistics.mean(sft), 1),
                      "median_ms": round(statistics.median(sft), 2), "p95_ms": round(sft[min(len(sft) - 1, int(len(sft) * 0.95))], 2),
+                     "p99_ms": round(sft[int(len(sft)*.99)],2),
+                     "pct_120": round(100*sum(ms<=1000/120 for ms in sft)/len(sft),2),
+                     "kmh": round(statistics.mean(f.get("kmh",0) for f in sf),1),
+                     "inside_frames": sum(f.get("inside",False) for f in sf),
                      "worst_ms": round(sft[-1], 1), "pct_under_16_7": round(100.0 * sum(1 for x in sft if x <= 16.67) / len(sft), 1),
                      "cpu_main_ms": round(statistics.mean(f["cpu_main"] for f in sf), 2),
                      "cars": max(f.get("cars", 0) for f in sf), "peds": max(f.get("peds", 0) for f in sf), "calls": round(statistics.mean(f["calls"] for f in sf))})

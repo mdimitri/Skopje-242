@@ -24,6 +24,62 @@ def gather(const unsigned int[::1] ids, const float[:,:] pos, const float[:,:] u
             c[i,0], c[i,1], c[i,2], c[i,3] = color[j,0], color[j,1], color[j,2], color[j,3]
 
 
+@cython.boundscheck(False)
+@cython.wraparound(False)
+cdef inline int _root(int[::1] parent, int i) noexcept nogil:
+    while parent[i] >= 0:
+        if parent[parent[i]] >= 0:
+            parent[i] = parent[parent[i]]
+        i = parent[i]
+    return i
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def triangle_parts(const unsigned int[:,::1] xyz):
+    # Weld exact float32 bit triples. The table stores one corner per
+    # position. Join its triangle to each new triangle sharing that point.
+    import numpy as np
+    cdef Py_ssize_t n = xyz.shape[0]
+    if n % 3 or xyz.shape[1] != 3 or n > 100000000:
+        raise ValueError("invalid triangle stream")
+    cdef unsigned int capacity = 1
+    while capacity < n*2:
+        capacity *= 2
+    cdef int[::1] table = np.full(capacity,-1,np.int32)
+    parents = np.full(n//3,-1,np.int32)
+    cdef int[::1] parent = parents
+    cdef unsigned int x,y,z,h,mask=capacity-1
+    cdef int i,j,a,b
+    with nogil:
+        for i in range(n):
+            x,y,z = xyz[i,0],xyz[i,1],xyz[i,2]
+            h = (x*73856093) ^ (y*19349663) ^ (z*83492791)
+            h = (h ^ (h >> 16))*73244475
+            h = (h ^ (h >> 16)) & mask
+            while table[h] >= 0:
+                j = table[h]
+                if xyz[j,0]==x and xyz[j,1]==y and xyz[j,2]==z:
+                    a = _root(parent,i//3)
+                    b = _root(parent,j//3)
+                    if a != b:
+                        if parent[a] > parent[b]:
+                            a,b = b,a
+                        parent[a] += parent[b]
+                        parent[b] = a
+                    break
+                h = (h+1) & mask
+            else:
+                table[h] = i
+        for i in range(n//3):
+            if parent[i] >= 0:
+                parent[i] = _root(parent,i)
+        for i in range(n//3):
+            if parent[i] < 0:
+                parent[i] = i
+    return parents
+
+
 cdef class Shadows:
     cdef const float[::1] transforms
     cdef list spans

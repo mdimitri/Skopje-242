@@ -27,6 +27,12 @@ def check_clusters():
     uv[-3:,1] = -4097.25
     col = np.arange(len(pos)*4,dtype=np.uint8).reshape(-1,4)
     streams,bounds = clusters((pos,uv,col))
+    from unittest.mock import patch
+    with patch("renderer_v2.clusters.kernels",None):
+        reference, expected = clusters((pos,uv,col))
+    np.testing.assert_array_equal(bounds,expected)
+    for actual, baseline in zip(streams,reference):
+        np.testing.assert_array_equal(actual,baseline)
     assert len(bounds)==3
     assert bounds[:,7].sum()==len(pos)
     assert np.count_nonzero(bounds[:,8:]>=.015)*3==len(pos)-3
@@ -43,6 +49,7 @@ def check_clusters():
 def check_flight():
     # The museum competes with nearer, off-axis chunks in a busy city view.
     scene = SkylineMeshes.__new__(SkylineMeshes)
+    scene.prefetch = None
     scene.world = SimpleNamespace(chunk=120)
     scene.ready, scene.pending, scene.selected, scene.order = {}, None, set(), []
     scene.sites = {(4,0): ([((534.,21.,55.),48.)],1233909,[])}

@@ -1439,6 +1439,7 @@ def main():
     try:                                                   # map: a few legend areas instead of the POI dots
         import maplegend
         hud.sites = load_while_drawing(lambda: maplegend.build(sim, hud.pois, sim.compounds))
+        hud.boundaries = tuple(site for site in hud.sites if site[4] or site[5])
     except Exception as e_:  # noqa: BLE001
         log(f"[game] map legend failed: {e_!r}")
     log(f"[game] stray dog hubs (kiosks, food places): {sum(len(v) for v in sim.dogs.hubs.values())}")
@@ -3707,9 +3708,14 @@ def main():
         if lod:
             torch = sim.kit and sim.kit.key == "torch" and sim.kit.on
             guard.run("nightprep", night.prepare_with_torch if torch else night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
-            # At speed, use the resident skyline between capture slices.
-            if not indoor_ and (not fast_view or frame % 6 == 0):
-                guard.run("farprep", renderer.prepare_far, cam, Hc)
+            # Keep mesh transfers moving during flight. Throttle only the
+            # offscreen capture passes that compete with the main GPU scene.
+            if not indoor_:
+                if fast_view and frame % 6:
+                    if getattr(renderer, "farview", None) and renderer.farview.skyline:
+                        guard.run("farprep", renderer.farview.skyline.advance)
+                else:
+                    guard.run("farprep", renderer.prepare_far, cam, Hc)
             guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92

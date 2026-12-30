@@ -15,6 +15,7 @@ import render
 class ActorShadows(unittest.TestCase):
     def setUp(self):
         self.r = render.Renderer.__new__(render.Renderer)
+        self.r.riverlife = None
         self.r.lamp_cells = {(0, 0): [(0, 0, None)]}
 
     def test_nearest_across_cell_boundary(self):

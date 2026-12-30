@@ -543,7 +543,7 @@ class World:
                 continue
             px, py = ax + dx * t - x, ay + dy * t - y
             d = math.hypot(px, py)
-            if half - 2.5 < d < half + self.MEDIAN_M:          # the drawn asphalt can be narrower than the mapped width
+            if max(0., half - 2.5) < d < half + self.MEDIAN_M:          # the drawn asphalt can be narrower than the mapped width
                 l = math.sqrt(l2)
                 near.append((max(0.0, d - half), px / d, py / d, dx / l, dy / l))
         for i, (g, ux, uy, vx, vy) in enumerate(near):

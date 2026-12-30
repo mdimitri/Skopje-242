@@ -60,6 +60,7 @@ class City:
         self._cnt_buf = rl.ffi.new("int *")
         self._white_buf = rl.ffi.new("float[4]", [1.]*4)
         self.index = {}
+        self._aux = {}
         self._keys = None
         self._indices = self._uploaded = None
 
@@ -95,7 +96,24 @@ class City:
     def draw(self, keys, material):
         if not keys:
             return
-        if isinstance(keys, tuple) and self._keys == keys:
+        # Probes and shadow maps use the same arena with different views.
+        # Keep their range lists separate so six cube faces don't invalidate
+        # the camera's resident SSBO or force it to wait for another pass.
+        auxiliary = material.shader.id != self.model.materials[0].shader.id
+        if auxiliary:
+            key = material.shader.id
+            if key not in self._aux:
+                self._aux[key] = (None,None,buffer(SSBO,self.bounds.nbytes))
+            previous,indices,handle = self._aux[key]
+            if previous != keys:
+                indices = np.fromiter(map(self.index.__getitem__,keys),np.int32,len(keys))
+                if len(indices)>len(self.index):
+                    raise ValueError("indirect batch exceeds arena capacity")
+                batch = self.bounds[indices]
+                self.bind(SSBO,handle)
+                self.subdata(SSBO,0,batch.nbytes,batch.ctypes.data)
+                self._aux[key] = (tuple(keys),indices,handle)
+        elif isinstance(keys, tuple) and self._keys == keys:
             indices = self._indices
         else:
             indices = np.fromiter(map(self.index.__getitem__, keys),np.int32,len(keys))
@@ -104,7 +122,11 @@ class City:
         vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
         if self.record and len(self.views)<512:
             self.views.append((indices,tuple(getattr(vp,"m"+str(i)) for i in range(16))))
-        self.submit(indices,vp,material)
+        if auxiliary:
+            rl.rl_draw_render_batch_active()
+            self.run(len(indices),vp,material,handle)
+        else:
+            self.submit(indices,vp,material)
 
     def submit(self, indices, vp, material):
         if len(indices)>len(self.index):
@@ -117,8 +139,8 @@ class City:
             self._uploaded = indices if indices is self._indices else None
         self.run(len(indices),vp,material)
 
-    def run(self,count,vp,material):
-        self.base(SSBO,0,self.input)
+    def run(self,count,vp,material,handle=None):
+        self.base(SSBO,0,handle or self.input)
         self.base(SSBO,1,self.output)
         rl.rl_enable_shader(self.program)
         rl.rl_set_uniform_matrix(self.vp,vp)
@@ -163,6 +185,6 @@ class City:
             ends = np.cumsum([len(x) for x in ids])
             np.savez(self.directory/"views.npz",schema=1,digest=self.digest,ends=ends,
                      indices=np.concatenate(ids),matrices=np.asarray(matrices,np.float32))
-        delete(self.input,self.output)
+        delete(self.input,self.output,*(entry[2] for entry in self._aux.values()))
         gl("glDeleteProgram",None,U)(self.program)
         gl3d.free_model(self.model)

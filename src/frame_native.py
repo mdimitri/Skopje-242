@@ -1,6 +1,6 @@
 """Optional compiled frame loops. The Python paths remain available for other ABIs and comparison.
 
-The extension holds compiled copies of functions from render.py, night.py and trafficproc.py. _frame.json (written by
+The extension holds compiled copies of functions from render.py, night.py, actors.py and trafficproc.py. _frame.json (written by
 tools/build_frame.py) records what it was built from. A copy that no longer matches its source is not used, and one that fails
 while the game runs is swapped back for the Python function: both only cost speed."""
 import hashlib
@@ -78,9 +78,9 @@ _installed = []                                         # (owner, compiled funct
 
 def install(module, cls=None):
     """Put the compiled functions of `module` (methods of `cls`) in place, unless their source changed since the build."""
-    if not kernels:
-        return False
     key = module.__name__.rpartition(".")[2]
+    if not kernels or key not in kernels.FUNCTIONS:
+        return False
     funcs = manifest.get("functions", {}).get(key, {})
     pairs, stale = [], []
     for name in funcs or kernels.FUNCTIONS[key]:

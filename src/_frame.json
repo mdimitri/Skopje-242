@@ -1,12 +1,18 @@
 {
- "binary": "cd57f405ac8b69dd988f67dc8352b65f732797b3",
- "pyx": "cc3668075600e3f6c3f77b178241dde781211845",
+ "binary": "c11520393596ee141c7b873de33e7fe333a5f375",
+ "pyx": "6423d443f1912d871f7ca29f530987a029ca1956",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
    "_ease_z": "387de1832493f0b934fc3e0f9671fec6956f03d6",
    "_settle": "67fa06f5f63997e0df460ba9ab834e72b225296d",
-   "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db"
+   "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db",
+   "step": "89011c29caf68ed2a1f6bebab9c50ceeea28d5fa"
+  },
+  "actors": {
+   "_build_crowd_grid": "dd3613c6a6a9d7cccd99d9a6a1e289cdfc4b4dfe",
+   "_crowd_steer": "84d4b572adb44218620ec76d699f5ae1d02a0eb2",
+   "update": "58548932697bf6b57b0751803c74ac1c3ca51267"
   },
   "night": {
    "_proj": "e23a0598e6cb29fbaf75b008b74337b79a7f9786",
@@ -20,6 +26,7 @@
    "_lights": "9a0bf73d3d9fd00ef3dce5e32e676327878fbfc7"
   },
   "render": {
+   "shadow_actors": "ce7078af64019a93fac70c3684304cc00e5c3b22",
    "_moving_part": "56a9ce0ae9b9eb83acb1b5148c18473b3677f82a",
    "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
    "_draw_vehicle_models": "eab96fcd3d5fad46737ae84791d67bf3fd71c935",

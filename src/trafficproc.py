@@ -127,9 +127,6 @@ def _reckon(dr, u, c, prev_auth, step_dt, lag, old_x, old_y, old_h, frame_dt):
     dr[u] = [w, ex * (1.0 - k), ey * (1.0 - k), eh * (1.0 - k)]
 
 
-install(sys.modules[__name__])
-
-
 def worker_count():
     try:
         n = int(os.environ.get("SK242_WORKERS", ""))
@@ -577,6 +574,12 @@ class _W:
                 return
 
 
+# Sample the spawn annulus uniformly in angle for each of the four radii.
+# Sharding uses only X. Rotate the angular phase, never the radius.
+_SPAWN_X = np.concatenate([r*np.cos(np.arange(48)*(math.tau/48)+.7*i)
+                           for i,r in enumerate((190,240,290,340))])
+
+
 class TrafficProc:
     def __init__(self, sim, world, report=print, n=None):
         import multiprocessing as mp
@@ -812,8 +815,7 @@ class TrafficProc:
         """Each worker's share of the spawn ring (170..380 m round the focus): it spawns that part of the target."""
         if self.n == 1:
             return
-        a = np.linspace(0.0, 6.283, 48, endpoint=False)
-        xs = np.concatenate([fx + math.cos(0.7 * k) * r * np.cos(a) for k, r in enumerate((190, 240, 290, 340))])
+        xs = fx + _SPAWN_X
         cnt = np.bincount(self.sh.assign(xs), minlength=self.n).astype(float)
         self.shares = list(cnt / cnt.sum())
 
@@ -1215,6 +1217,9 @@ class TrafficProc:
         self.sent_at = time.perf_counter()
         self.predicted = self.wait_g = 0.0
         return True
+
+
+install(sys.modules[__name__], TrafficProc)
 
 
 def start(sim, world, report=print):

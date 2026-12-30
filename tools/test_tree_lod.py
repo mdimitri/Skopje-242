@@ -9,15 +9,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 import pyray as rl  # noqa: E402
 
+import fastrl  # noqa: E402,F401 - use the same drawing calls as the game
 import bake  # noqa: E402
+import yardground
 import world as world_mod  # noqa: E402
 
+rl.set_trace_log_level(rl.LOG_WARNING)
 rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
 rl.init_window(320, 200, "t")
 img = rl.gen_image_color(4, 4, rl.WHITE)
 tex = {"A": rl.load_texture_from_image(img)}
 w = world_mod.World(sys.argv[1])
+# Normal startup prepares this citywide index before the first street frame.
+yardground.blocks(w)
 st = bake.Streamer(w, tex)
+sys.setswitchinterval(.001)
 S = w.chunk
 NEAR, FAR = 150.0, 337.0
 keys_with_trees = [k for k, c in w.chunks.items() if c.get("t")]
@@ -47,6 +53,8 @@ def level_at(k, x, y):
 
 def settle(x, y, frames, budget):
     st.focus = (x, y)
+    if st.building_stream:
+        st.building_stream.eye = (x,w.ground_y(x,y)+3.,y)
     wanted, lite = ring(x, y)
     for _ in range(frames):
         st.update(wanted, True, budget, lite)

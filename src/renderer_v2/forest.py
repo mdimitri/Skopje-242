@@ -16,9 +16,7 @@ uniform vec3 wetView;
 out vec3 wp; out vec2 uv; out vec4 col;
 void main(){
     vec3 center=site.xyz+vec3(0,shape.x*.5,0);
-    vec3 view=normalize(wetView-center+vec3(.0001,0.,0.));
-    vec3 right=normalize(vec3(view.z,0.,-view.x)+vec3(.00001,0.,0.));
-    vec3 up=cross(view,right);
+    vec3 right, up;
     vec2 tile = TILE_UV;
     float side = vertexPosition.z;
     if(yaw >= 0.){
@@ -26,10 +24,24 @@ void main(){
         float a = yaw+side*1.57079633;
         right = vec3(cos(a),0,sin(a));
         up = vec3(0,1,0);
+        // Reject a whole card only if its most face-on point would also
+        // fail edgeOnTree's 0.30 threshold. Keep the fragment fade at edges.
+        vec2 delta = wetView.xz-center.xz;
+        float along = max(0.,abs(dot(delta,right.xz))-site.w-.01);
+        float across = abs(dot(delta,vec2(-right.z,right.x)))+.01;
+        if(.91*across*across < .09*along*along){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+        }
         tile = CAPTURE_UV;
-    }else if(side > .5){
-        gl_Position = vec4(2.,2.,2.,1.);
-        return;
+    }else{
+        if(side > .5){
+            gl_Position = vec4(2.,2.,2.,1.);
+            return;
+        }
+        vec3 view=normalize(wetView-center+vec3(.0001,0.,0.));
+        right=normalize(vec3(view.z,0.,-view.x)+vec3(.00001,0.,0.));
+        up=cross(view,right);
     }
     wp=center+right*vertexPosition.x*site.w+up*vertexPosition.y*shape.x;
     uv=shape.yz+vec2(vertexPosition.x*.5+.5+side,.5-vertexPosition.y)*tile;

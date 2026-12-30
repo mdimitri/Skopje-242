@@ -20,6 +20,11 @@ from world import World
 
 
 def check_stream_wait():
+    # A walker exactly on the axis of a narrow one-way segment has no
+    # lateral direction. This used to crash the pedestrian worker at GTC.
+    world = World.__new__(World)
+    world._oneway_grid = {(0,0): [(0.,0.,12.,0.,2.)]}
+    assert not world._between_carriageways(6.,0.)
     from bake import Streamer
     key = (1,2)
     st = Streamer.__new__(Streamer)

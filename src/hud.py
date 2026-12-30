@@ -396,6 +396,7 @@ class Hud:
         self.markers = []            # (name, x, y) neighbourhoods drawn on the big map
         self._poi_key, self._poi_xy = None, None
         self.sites = []              # map legend sites (maplegend.build)
+        self.boundaries = ()
         self.pois = []               # [x, y, category, name] faint points of interest (data/osm/map_pois.json)
         self.radio_logo = None        # texture of the station's logo image, drawn left of the radio line
         self.radio_keys = ""          # key hint under the radio line
@@ -824,8 +825,7 @@ class Hud:
             if gps is not None:
                 rl.begin_scissor_mode(mx, my, ms, mh)
             # Keep hospital and barracks boundaries beneath the shared map icons.
-            maplegend.draw((site for site in self.sites if (site[4] or site[5])
-                            and self.layers.visible(site[0])),
+            maplegend.draw((site for site in self.boundaries if self.layers.visible(site[0])),
                            to_mm, False, lambda q: inside(*q), icons=False,
                            near=lambda x, y, r: abs(x-wcx) < wr+r and abs(y-wcy) < wr+r)
             if "travel" not in self.layers.hidden:

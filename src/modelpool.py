@@ -30,6 +30,9 @@ def _with_proxy(key, arrs):
 def _job(spec):
     import gl3d                                            # the worker imports it once
     kind = spec[0]
+    if kind == "counter":
+        import marketart
+        return marketart.counter(*spec[1:])
     if kind == "groundskeeper":
         import mowart
         return mowart.body(*spec[1:])

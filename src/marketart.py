@@ -168,19 +168,31 @@ def nearby(world, px, pz, radius):
 def draw(renderer):
     import gl3d
     import pyray as rl
-    px,_,pz = renderer.frustum.p
+    import modelpool
+    fr = renderer.frustum
+    px,py,pz = fr.p
     models = renderer.market_models
+    scale = min(1.7,max(.65,fr.lod_fpx/935.))
     # Warm the shared meshes before the first visible bay, even when approaching backwards.
     built = 0
-    for pattern,x,z,a in nearby(renderer.w,px,pz,68):
+    for pattern,x,z,a in nearby(renderer.w,px,pz,68*scale):
         y = renderer.w.th(x,z)+.1
-        distance = math.hypot(x-px,z-pz)
-        distant = distance>22
-        key = (pattern,distant)
-        if key not in models and (built<2 or distance<36):
-            models[key] = gl3d.object_detail(gl3d.make_model(*counter(*key)), "cloth", pattern)
-            built += 1
-        if distance>=51 or key not in models or not renderer.frustum.sphere(x,y+1.4,z,2.):
+        distance = math.hypot(x-px,z-pz,y+1.4-py)/scale
+        if distance >= 68:
+            continue
+        key = (pattern,distance>22)
+        for variant in ((key,(pattern,False)) if 22<distance<36 else (key,)):
+            if variant in models:
+                continue
+            job = ("counter",)+variant
+            if modelpool._EX is not None and job not in renderer.mb.failed:
+                renderer._want_model(job,job)
+            elif built<2:
+                models[variant] = gl3d.object_detail(gl3d.make_model(*counter(*variant)), "cloth", pattern)
+                built += 1
+        if key not in models:
+            key = (pattern,not key[1])
+        if distance>=51 or key not in models or not fr.sphere(x,y+1.4,z,2.):
             continue
         fade = min(1.,(51-distance)/15)
         tint = rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))

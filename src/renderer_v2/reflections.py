@@ -44,12 +44,18 @@ class Reflections:
         pos = (eye.x, eye.y, eye.z)
         self.blend = min(1., self.blend + 1./6.)
         if self.face == 0:
-            if self.active and math.dist(pos,self.active[:3])<1.6 and abs(dark-self.active[3])<.025:
+            light = [*gl3d._sun_state["L"],gl3d._sun_state["shd"][0]]
+            if (self.active and math.dist(pos,self.active[:3])<1.6 and abs(dark-self.active[3])<.025
+                    and math.dist(light,self.light)<.025):
                 return
             if self.active:
                 self._publish(0)  # preserve previous complete cube in the top strip
             self.anchor = (*pos,dark)
-            self.light = [*gl3d._sun_state["L"],gl3d._sun_state["shd"][0]]
+            self.light = light
+            s = city.w.chunk
+            self.keys = tuple((i,j) for i in range(math.floor((eye.x-250)/s),math.floor((eye.x+250)/s)+1)
+                              for j in range(math.floor((eye.z-250)/s),math.floor((eye.z+250)/s)+1)
+                              if (i,j) in city.roots)
         x,y,z,d = self.anchor
         direction, up = FACES[self.face]
         cam = rl.Camera3D(rl.Vector3(x,y,z),rl.Vector3(x+direction[0],y+direction[1],z+direction[2]),
@@ -69,12 +75,7 @@ class Reflections:
             gl3d._put(self.program,self.loc,"weather",rl.SHADER_UNIFORM_VEC4,[d,0.,0.,0.])
             if city.tex is not None:
                 self.material.maps[0].texture=city.tex
-            s = city.w.chunk
-            keys = []
-            for i in range(math.floor((x-250)/s),math.floor((x+250)/s)+1):
-                for j in range(math.floor((z-250)/s),math.floor((z+250)/s)+1):
-                    if (i,j) in city.roots:
-                        keys.append((i,j))
+            keys = self.keys
             if hasattr(city, "draw_roots"):
                 city.draw_roots(keys, self.material)
             else:

@@ -27,7 +27,8 @@ from roadwidth import center_shift, half_width, has_sidewalk, lane_bounds, lane_
 import slang
 import suspension
 import vehicles
-from frame_native import kernels
+import sys
+from frame_native import install, kernels
 
 _LINES = {}
 
@@ -1124,9 +1125,16 @@ def _cells(objs):
     return g
 
 
+class _FrameGrid(dict):
+    # Membership is immutable for one simulation step. Entries reference
+    # the live bodies, so later pedestrians still see their current poses.
+    __slots__ = ("nearby",)
+
+
 def _cells_flat(objs, cell):
     """Flat (cx, cy) -> list spatial grid: 1 dict insert per object."""
-    g = {}
+    g = _FrameGrid()
+    g.nearby = {}
     inv = 1.0 / cell
     for b in objs:
         bx, by = b.x * inv, b.y * inv
@@ -1141,6 +1149,9 @@ def _cells_flat(objs, cell):
 
 def _near_flat(g, cx, cy):
     """Collect objects in the 3x3 neighbourhood of (cx, cy) from a flat grid."""
+    key = cx,cy
+    if key in g.nearby:
+        return g.nearby[key]
     gget = g.get
     out = None
     for dx in (-1, 0, 1):
@@ -1152,6 +1163,7 @@ def _near_flat(g, cx, cy):
                     out = list(lst)
                 else:
                     out.extend(lst)
+    g.nearby[key] = out
     return out
 
 
@@ -3110,6 +3122,9 @@ def _seg_dist(p, q, r, t):
         k = max(0.0, min(1.0, ((a[0] - b[0]) * dx + (a[1] - b[1]) * dy) / l2))
         return math.hypot(a[0] - b[0] - dx * k, a[1] - b[1] - dy * k)
     return min(pt(p, r, t), pt(q, r, t), pt(r, p, q), pt(t, p, q))
+
+
+install(sys.modules[__name__], Peds)
 
 
 class Car:

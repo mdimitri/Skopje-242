@@ -191,6 +191,10 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                     near.append((distance,pair,tick))
     # Keep both ends of a transaction on the same tick and detail level.
     for _,pair,tick in sorted(near)[:3]:
+        if hasattr(renderer,"market_tick"):
+            tick = renderer.market_tick(peds,pair,tick)
+            if tick is None:
+                continue
         for index,clip,heading in pair:
             ped = peds[index]
             frame = marketmoves.BASE+clip*marketmoves.STEPS+tick

@@ -1,6 +1,7 @@
 """Spatial triangle clusters with nested detail ranges for the GPU city pass."""
 import numpy as np
 import raylib as RL
+from frame_native import kernels
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -12,14 +13,19 @@ def clusters(arrays):
     """Sort whole connected parts by projected importance, never cut a continuous surface."""
     pos, uv, _ = arrays
     # Weld for connectivity only. UV, colour and hard normal seams remain intact.
-    xyz = np.ascontiguousarray(pos).view("V12").ravel()
-    _, ids = np.unique(xyz, return_inverse=True)
-    ids = ids.reshape(-1, 3)
-    a = ids.ravel()
-    b = ids[:, (1, 2, 0)].ravel()
-    graph = coo_matrix((np.ones(len(a),np.uint8),(a,b)),shape=(a.max()+1,)*2)
-    n, labels = connected_components(graph,directed=False)
-    part = labels[a]
+    xyz = np.ascontiguousarray(pos)
+    if kernels is not None and hasattr(kernels,"triangle_parts"):
+        labels = kernels.triangle_parts(xyz.view(np.uint32))
+        n = len(labels)
+        part = np.repeat(labels,3)
+    else:
+        _, ids = np.unique(xyz.view("V12").ravel(), return_inverse=True)
+        ids = ids.reshape(-1, 3)
+        a = ids.ravel()
+        b = ids[:, (1, 2, 0)].ravel()
+        graph = coo_matrix((np.ones(len(a),np.uint8),(a,b)),shape=(a.max()+1,)*2)
+        n, labels = connected_components(graph,directed=False)
+        part = labels[a]
     lo = np.full((n,3),np.inf,np.float32)
     hi = -lo
     np.minimum.at(lo,part,pos)

@@ -432,7 +432,7 @@ class FarView:
 
     def draw_roots(self, keys, material):
         if self.gpu:
-            self.gpu.draw(keys, material)
+            self.gpu.draw(tuple(keys), material)
             return
         import raylib as RL
         import pyray as rl
@@ -442,9 +442,12 @@ class FarView:
 
     def shadow_keys(self, x, z, radius):
         size = TILE*self.w.chunk
-        for key, m in self.roots.items():
-            if len(key) == 3 and abs((key[1]+.5)*size-x) <= radius+size and abs((key[2]+.5)*size-z) <= radius+size:
-                yield key
+        reach = radius+size
+        for i in range(math.ceil((x-reach)/size-.5),math.floor((x+reach)/size-.5)+1):
+            for j in range(math.ceil((z-reach)/size-.5),math.floor((z+reach)/size-.5)+1):
+                key = ("T",i,j)
+                if key in self.roots:
+                    yield key
 
     def _arrays(self, key):
         """(blocks, trees) of one key as mesh arrays. Takes up to 600 ms for a big wood, so it runs on the far-prep thread."""
@@ -634,22 +637,19 @@ class FarView:
             if self._gpu_plan is None or self._gpu_plan[0] != skip:
                 resident = self._resident([k for k in items if k not in skip], skip)
                 self._gpu_plan = (set(skip), tuple(k for k in resident if k in self.forest.index),
-                                  tuple(k for k in resident if k in self.roots),
-                                  tuple(k for k in resident if len(k) == 2))
-            _, keys, ranges, resident = self._gpu_plan
-            captures = set(visible) | self._retain
+                                  tuple(k for k in resident if k in self.roots))
+                self._replacement_plan = None
+            _, keys, ranges = self._gpu_plan
+            # Every visible child has one owner on the resident path. Only
+            # blocked parent tiles have children outside the visible plan.
+            resident = [k for k in visible if len(k)==2]
+            resident.extend(self._retain)
         else:
             resident = self._resident(visible,skip)
             if self.forest:
                 keys = [k for k in resident if k in self.forest.index]
-        if self.forest and keys:
-            rl.set_shader_value(self.forest.shader,self.forest.fade,rl.ffi.new("float[4]",fade),rl.SHADER_UNIFORM_VEC4)
-            self.forest.draw(keys,self.forest.model.materials[0])
-            n += 1
         replaced = set()
         for k in resident:
-            if indirect and k not in captures:
-                continue
             if self.skyline and k in self.skyline.selected and k in self.skyline.ready:
                 if cull_on:
                     RL.rlDisableBackfaceCulling()
@@ -680,9 +680,15 @@ class FarView:
         if cull_on:
             RL.rlDisableBackfaceCulling()
         if indirect and replaced:
-            ranges = tuple(k for k in ranges if k not in replaced)
+            if self._replacement_plan is None or self._replacement_plan[0] != replaced:
+                self._replacement_plan = replaced, tuple(k for k in ranges if k not in replaced)
+            ranges = self._replacement_plan[1]
         if ranges:
             self.gpu.draw(ranges, self.gpu.model.materials[0])
+            n += 1
+        if self.forest and keys:
+            rl.set_shader_value(self.forest.shader,self.forest.fade,rl.ffi.new("float[4]",fade),rl.SHADER_UNIFORM_VEC4)
+            self.forest.draw(keys,self.forest.model.materials[0])
             n += 1
         for m in fallback:
             RL.DrawMesh(m.meshes[0], m.materials[0], ident)

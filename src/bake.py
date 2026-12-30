@@ -249,10 +249,10 @@ def _paint_quays(world, ox, oy, span, res=0.5):
             _draw_quays(pixels,ox,oy,span)
 
 
-def bake_steps(world, cx, cy, rt, decals=(), terrain=None):
+def bake_steps(world, cx, cy, rt, decals=(), terrain=None, budget=None):
     """Ground only: land use, water, roads, markings, building footprints, decals.
     Buildings / trees / lamps are real 3D meshes (see Streamer).
-    A generator: each next() paints one stage into rt, so the Streamer can spread one bake over several frames."""
+    Keep consecutive stages in one render pass until the frame budget expires or a worker is needed."""
     S, M = world.chunk, world.margin
     ox, oy = cx * S - M, cy * S - M
     ch = world.chunks.get((cx, cy))
@@ -364,19 +364,29 @@ def bake_steps(world, cx, cy, rt, decals=(), terrain=None):
     rl.clear_background(rl.Color(*GROUND, 255))
     rl.end_texture_mode()
     yield
-    for stage in stages():
+    camera = rl.Camera2D(rl.Vector2(0, 0), rl.Vector2(ox, oy), 0.0, PPM)
+    work = stages()
+    for stage in work:
         if stage is None:
             yield False
             continue
         rl.begin_texture_mode(rt)
         rl.rl_disable_backface_culling()
-        rl.begin_mode_2d(rl.Camera2D(rl.Vector2(0, 0), rl.Vector2(ox, oy), 0.0, PPM))
+        rl.begin_mode_2d(camera)
         try:
             stage()
+            while budget is not None and time.perf_counter() < budget.deadline:
+                stage = next(work, None)
+                if stage is None:
+                    break
+                stage()
         finally:
             rl.end_mode_2d()
             rl.end_texture_mode()
-        yield
+        if stage is None and terrain is not None and not terrain.done():
+            yield False
+        else:
+            yield
 
 
 def bake_chunk(world, cx, cy, rt, decals=()):
@@ -473,7 +483,8 @@ class Streamer:
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
         self.uploads = {}
         self._prep_ex = ThreadPoolExecutor(2, "chunk-prep")
-        self.terrain = ThreadPoolExecutor(1, "terrain-prep")
+        self.terrain = ThreadPoolExecutor(2, "terrain-prep")
+        self._terrain_jobs = {}
         self.grass_stream = None
         self.building_stream = None
         if hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
@@ -560,9 +571,12 @@ class Streamer:
             else:
                 from present import _color_target
                 rt = _color_target(self.size, self.size, hdr=False)
-            terrain = self.terrain.submit(self._terrain,key) if self.terrain else None
-            self._baking = [key,rt,bake_steps(self.world,*key,rt,self.decals.setdefault(key,[]),terrain),0.,terrain]
+            terrain = self._terrain_jobs.pop(key,None)
+            if terrain is None and self.terrain:
+                terrain = self.terrain.submit(self._terrain,key)
+            self._baking = [key,rt,bake_steps(self.world,*key,rt,self.decals.setdefault(key,[]),terrain,self),0.,terrain]
         bk = self._baking
+        self.deadline = deadline
         t0 = time.perf_counter()
         try:
             while True:
@@ -577,6 +591,7 @@ class Streamer:
         self._baking = None
         rl.gen_texture_mipmaps(rt.texture)
         rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_TRILINEAR)
+        rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_ANISOTROPIC_4X)
         rl.set_texture_wrap(rt.texture, rl.TEXTURE_WRAP_CLAMP)
         old = self.ground.get(key)
         self.ground[key] = [rt, self.frame, self._ground_model(key, rt, bk[4].result()[0] if bk[4] else None)]
@@ -1088,6 +1103,19 @@ class Streamer:
         if len(wanted):
             roadwear.place(self.world, wanted[0])
             runoff.place(self.world, wanted[0])
+        # Prepare independent ground maps while the render thread uploads
+        # earlier chunks. Let the first job initialize the shared yard index.
+        if self.terrain and hasattr(self.world,"_yard_blocks"):
+            for key in list(self._terrain_jobs):
+                if key not in wanted:
+                    self._terrain_jobs.pop(key).cancel()
+            for key in wanted:
+                if len(self._terrain_jobs) >= 4:
+                    break
+                if key in self.ground or key in self.bad or key in self._terrain_jobs:
+                    continue
+                if not self._baking or self._baking[0] != key:
+                    self._terrain_jobs[key] = self.terrain.submit(self._terrain,key)
         if self.building_stream and self.building_stream.fades:
             from renderer_v2.streaming import SWEEP_SECONDS
             for key, (start, _, _) in list(self.building_stream.fades.items()):
@@ -1381,5 +1409,6 @@ def bake_overview(world, size, path, progress=None, loading=None):
         raise RuntimeError("cannot create the overview texture")
     rl.gen_texture_mipmaps(tex)
     rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
+    rl.set_texture_filter(tex, rl.TEXTURE_FILTER_ANISOTROPIC_4X)
     rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
     return tex, size

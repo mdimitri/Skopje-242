@@ -180,3 +180,13 @@ foreground occlusion by day and night. Review output is written to
 `output/building_lod/day_night_prism_sprite.png`. This fixture does not replace a
 flight through a rebuilt city when evaluating capture throughput or near/prism
 silhouette changes.
+
+### Frame submission and route checks
+
+On the native path, _frame.triangle_parts welds exact float32 position bits with a hash table and unions incident triangles without the GIL. The fallback uses NumPy and SciPy. One selected skyline chunk can be prepared on the worker during the previous upload.
+
+After the shared yard index is ready, two terrain workers look ahead up to four ground maps. Yardground._grid_noise computes the same value-noise lattice once per chunk and interpolates horizontally before expanding rows. Ground baking groups consecutive stages in a single render pass until reaching the frame deadline or waiting for terrain data. It closes the pass before yielding. The V2 resident path draws nearby opaque meshes before distant replacements and tree cards. FarView caches replacement ranges until the child plan, near ownership or replacement set changes. City.draw keeps independent GPU input buffers for the main camera and auxiliary shader programs. Reflection probes share one list of roots across six faces, checking sun direction and shadow strength when starting a cube. Forest vertex rejection bounds the most face-on point of a crossed card before applying the existing fragment cutoff.
+
+Market counters use modelpool jobs. Renderer.market_tick looks four ticks ahead and presents a recent common cached pose for both parties. The main thread still uploads models. Pedestrian neighbour lists are reusable within one grid build only.
+
+Run `python tools/perf_bench.py --routes --hidden --gpu --mute --seg 7 --settle 4` for the six daytime stress routes. Check segment kmh and GTC inside_frames as well as frame times. The benchmark uses scripted controls with fixed simulation steps. Wall-time windows cover different distances at different frame rates. GPU timestamp spans include submission gaps and cannot be summed with CPU spans to estimate latency.

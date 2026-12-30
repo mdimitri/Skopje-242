@@ -451,6 +451,8 @@ class Atlas:
     def local(self, owner, renderer, x, z, version):
         # Retain physical slots within each resolution band as the list reorders.
         pos = gl3d._lamp_state["pos"]
+        if not len(pos) and not any(self.lamps):
+            return
         candidates = [tuple(pos[i:i+4]) for i in range(0, len(pos), 4)]
         retained = {l[0] for l in self.lamps[:4] if l}
         def score(l):

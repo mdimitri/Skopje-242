@@ -23,7 +23,7 @@ class SkylineMeshes:
         self.worker = ThreadPoolExecutor(1, "skyline-mesh")
         self.sites = {}
         self.ready = {}
-        self.pending = self.upload = None
+        self.pending = self.prefetch = self.upload = None
         self.partial = []
         self.selected = set()
         self.order = []
@@ -117,8 +117,12 @@ class SkylineMeshes:
         for key in self.ready.keys() - selected:
             for model in self.ready.pop(key):
                 self._free(model)
+        if self.prefetch and self.prefetch[0] not in self.selected:
+            self.prefetch[1].cancel()
+            self.prefetch = None
         if self.pending and self.pending[0] not in self.selected:
             self._cancel()
+            self.pending, self.prefetch = self.prefetch, None
 
     def advance(self):
         if not self.pending:
@@ -130,6 +134,11 @@ class SkylineMeshes:
         if not job.done():
             return
         parts = job.result()
+        # Overlap a single read with staged uploads, within the selection budget.
+        if self.prefetch is None:
+            other = next((k for k in self.order if k != key and k not in self.ready), None)
+            if other is not None:
+                self.prefetch = (other,self.worker.submit(self._read,other))
         deadline = time.perf_counter()+.00065
         while parts:
             mat, arrays, bounds = parts[-1]
@@ -155,7 +164,7 @@ class SkylineMeshes:
             if time.perf_counter() >= deadline:
                 return
         self.ready[key], self.partial = self.partial, []
-        self.pending = None
+        self.pending, self.prefetch = self.prefetch, None
 
     def _free(self, model):
         if self.gpu:
@@ -181,6 +190,9 @@ class SkylineMeshes:
 
     def close(self):
         self._cancel()
+        if self.prefetch:
+            self.prefetch[1].cancel()
+            self.prefetch = None
         self.worker.shutdown(cancel_futures=True)
         for models in self.ready.values():
             for model in models:

@@ -55,7 +55,7 @@ for node in ast.parse(traffic).body:
         stamp("trafficproc", traffic, node)
         fields = ", ".join(f"{key}=cython.double" for key in types[node.name].split())
         code += f"\n@cython.locals({fields})\n{ast.unparse(node)}\n"
-code += "\ndef install_trafficproc(module):\n" + "".join(f"    module.{name} = {name}\n" for name in types)
+
 # Use the same lighting rules in both paths. Resolve module constants through
 # night so runtime changes (including the beam mode) remain visible.
 lighting = {
@@ -108,14 +108,23 @@ def compile_methods(module, cls, methods, globals_, helpers=None):
     return result
 
 
+code += compile_methods("trafficproc", "TrafficProc", {"step": ""},
+                        "DISPATCH_MIN_S MAX_CATCHUP PEDS_ON REPLY_TIMEOUT _SETTERS _assign1 _set _state "
+                        "actors np pickle shards time _glide _reckon _settle")
+code += "".join(f"    module.{name} = {name}\n" for name in types)
+code += compile_methods("actors", "Peds",
+                        {"update":"dt fx fy dt0", "_build_crowd_grid":"fx fy", "_crowd_steer":"ux uy"},
+                        "Car HERO LOD_FAR2 LOD_NEAR2 TXT Traffic _CELL _PED_R _cells_flat _near_flat "
+                        "begin_frame bible_lines bump_lines clear_secs convo crosses_wall lines peds_lines "
+                        "push_from_box talk vehicles")
 code += compile_methods("night", "Night", lighting,
                         "clock _col rl vehicles LIGHT_CARS_STREET LIGHT_CARS time FAR_LIGHT2 BEAM_MAX2 "
                         "gl3d carbody LightMap CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
 code += compile_methods("render", "Renderer",
-                        {"_actors":"", "_draw_vehicle_models":"", "_draw_ped_models":"", "_moving_part":""},
+                        {"_actors":"", "_draw_vehicle_models":"", "_draw_ped_models":"", "_moving_part":"", "shadow_actors":"x z"},
                         "WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
                         "carmesh gl3d modelpool time vehicles weaponart character_tier "
-                        "civicmoves rescueart streetreactions",
+                        "civicmoves rescueart streetreactions _tumble_mat",
                         {"_rigid_mat":"x y z h pitch roll ch sh cp sp cr sr",
                          "_wheel_mat":"spin steer tx ty tz cs ss ca sa l00 l01 l02 l10 l11 l12 l20 l21 l22 "
                                       "m0 m4 m8 m12 m1 m5 m9 m13 m2 m6 m10 m14"})

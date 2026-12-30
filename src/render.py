@@ -1153,6 +1153,35 @@ class Renderer:
                 rl.update_mesh_buffer(mesh, 0, rl.ffi.cast("void *", rl.ffi.from_buffer(pos)), pos.nbytes, face.start * 12)
         return visual
 
+    def market_tick(self, peds, pair, tick):
+        # The produce is part of each posed mesh. Publish both hands of a
+        # transaction together, even if the worker finishes one side first.
+        if modelpool._EX is None:
+            return tick
+        import marketmoves
+        keys = []
+        fr = self.frustum
+        for index,clip,_ in pair:
+            x,y,z,_,arch,tone,_,skin = peds[index][:8]
+            px = 1.75*gl3d.ped_scale(arch)*fr.lod_fpx/fr.depth(x,y+.8,z)
+            tier = character_tier(px,self.ped_detail,self.ped_quality) if self.ped_detail>1 else 1
+            keys.append((arch,tone,marketmoves.BASE+clip*marketmoves.STEPS,skin,tier))
+        # Look ahead about 150 ms at 112 ticks per 4.2 second clip.
+        for t in (tick,tick+2,tick+4):
+            if t >= marketmoves.STEPS:
+                break
+            for arch,tone,base,skin,tier in keys:
+                key = (arch,tone,base+t,skin,tier)
+                if self._cached_ped(key) is None:
+                    job = ("ped",)+key
+                    if job in self.mb.failed:
+                        return tick
+                    self._want_model(job,job)
+        for t in range(tick,max(-1,tick-9),-1):
+            if all(self._cached_ped((a,b,c+t,d,e)) is not None for a,b,c,d,e in keys):
+                return t
+        return None
+
     def _ped_visual(self, arch, tone, frame, skin, tier):
         if arch >= 100:
             arch, skin = characterart.hero_arch(arch), 0
@@ -1359,6 +1388,11 @@ class Renderer:
         while q and (limit is None or uploaded < limit and time.perf_counter() - t0 < budget):
             key, arrs = q.popitem(last=False)
             kind, k = key[0], key[1:]
+            if kind == "counter":
+                if k not in self.market_models:
+                    self.market_models[k] = gl3d.object_detail(gl3d.make_model(*arrs),"cloth",k[0])
+                    uploaded += 1
+                continue
             if kind == "ped":
                 if self._cached_ped(k) is None:
                     self._upload_ped(k, arrs)
@@ -1507,22 +1541,6 @@ class Renderer:
             if missing or far_overview:                    # the coarse whole-city model is only seen where a chunk is not baked yet
                 self._overview(far_overview)
             visible = self._visible_meshes(st, fr, self.mesh_rect or rect) if lod and show_meshes else ()
-            fk = getattr(self, "far_keys", None)
-            skyline = None
-            if fk and show_meshes and getattr(self, "farview", None) is not None:
-                import sunshadow
-                from lightmap import window_fraction
-                city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
-                # Distant sprites capture peak occupancy. Scale their combined glow without recapturing.
-                far_dark = sim.clock.dark
-                self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
-                                                 cam=cam, dark=far_dark,
-                                                 sprite_distance=self.far_sprite, city_tint=city_tint,
-                                                 fade_width=2700. if self.heli_view else farview.FADE)
-                skyline = self.farview.skyline
-                if skyline and (mirror or not lod):
-                    for key in skyline.queue:
-                        skyline.draw(key,fr)
             self.drawn_chunks = drawn
             nm = 0
             if lod and show_meshes:
@@ -1598,6 +1616,24 @@ class Renderer:
                         for mat in (20, 21):
                             if mat in current:
                                 draw_level(current[mat], band, side)
+            # Reject occluded skyline fragments against the opaque street pass.
+            fk = getattr(self, "far_keys", None)
+            skyline = None
+            if fk and show_meshes and getattr(self, "farview", None) is not None:
+                import sunshadow
+                from lightmap import window_fraction
+                city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
+                # Distant sprites capture peak occupancy. Scale their combined glow without recapturing.
+                far_dark = sim.clock.dark
+                self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
+                                                 cam=cam, dark=far_dark,
+                                                 sprite_distance=self.far_sprite, city_tint=city_tint,
+                                                 fade_width=2700. if self.heli_view else farview.FADE)
+                skyline = self.farview.skyline
+                if skyline and (mirror or not lod):
+                    for key in skyline.queue:
+                        skyline.draw(key,fr)
+            if lod and show_meshes:
                 if (detail or (skyline and skyline.queue)) and not mirror and has_po:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
