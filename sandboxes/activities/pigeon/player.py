@@ -117,8 +117,6 @@ class Player:
         self.rest, self.look, self.pull, self.push, self.twist, self.tilt, self.rail, self.magnetism = 0., 0., [0., 0.], 0., 0., 0., False, 1.
         self.bob = None
         self.dwell, self.ray, self.place_, self.soft, self.ready = 0., None, None, False, 0.         # how long it has looked at one landable place, the search for it, landing there
-        self.stalled = False
-        self.wheel = 0.                                          # the A and D keys, winding in and out like the wheel of a car
         self.lively, self.lean = 1., 1.                          # sliders: how restless, how far the view leans into a turn
         self.ground_y = self.y
         self.still, self.next, self.talk, self.glances, self.glance, self.todo = 0., 1., 4., [], [0., 0., 0.], None
@@ -225,10 +223,6 @@ class Player:
         back = ss(110, 165, abs(self.yaw))
         self.pitch = clamp(self.pitch+inp["pitch"], lerp(NECK_DOWN, -55, back), lerp(NECK_UP, 40, back))
         self.twist = over
-        key = inp["left"]-inp["right"]
-        self.wheel += (key-self.wheel)*(1-math.exp(-(3.2 if key else 6.7)*dt))
-        if abs(self.wheel) < .004 and not key:
-            self.wheel = 0.
         self.seek(dt, inp)
         was = self.mode
         {"ground": self.ground, "jump": self.jump, "grab": self.grab, "perch": self.perched}.get(was, self.air)(dt, inp, c)
@@ -349,8 +343,9 @@ class Player:
         want = self.v if self.crouchT >= 0 else (82 if run else 26) if inp["fwd"] else -13 if inp["back"] else 17 if self.stroll() else 0
         self.v += clamp(want-self.v, -(90 if self.v > 40 else 160)*dt, 160*dt)
         turn = self.steer(dt, 5, 260) if inp["fwd"] and not inp["free"] else 0
-        self.heading += self.wheel*150*D2R*dt
-        turn += self.wheel*150
+        key = inp["left"]-inp["right"]
+        self.heading += key*150*D2R*dt
+        turn += key*150
         free = self.move(self.v*dt)
         if free < .3:
             self.v *= math.exp(-20*dt)
@@ -487,8 +482,9 @@ class Player:
         want = (260 if inp["fast"] else 150) if inp["fwd"] else -60 if inp["back"] else 0
         self.v += clamp(want-self.v, -300*dt, 500*dt)
         turn = 0 if inp["free"] else self.steer(dt, 4, 200)
-        self.heading += self.wheel*150*D2R*dt
-        turn += self.wheel*150
+        key = inp["left"]-inp["right"]
+        self.heading += key*150*D2R*dt
+        turn += key*150
         self.y += self.vy*dt
         if self.move(self.v*dt) < .3:
             self.v *= math.exp(-12*dt)
@@ -557,60 +553,42 @@ class Player:
             target = max(target, 32)
         elif dive:
             target = min(target, 0)-38
-        elif not hover:                                          # no steeper than its speed can pay for: it settles into a glide, or into an easy climb
-            target = min(target, lerp(16, 58, ss(480, 950, self.v)) if flap_in else lerp(-math.atan(min(self.drag(self.v, 1/cos(clamp(self.bank, -75, 75)*D2R)), 700)/G)/D2R, 50, ss(920, 1500, self.v)))
-            self.stalled = not flap_in and self.v < (STALL*1.35 if self.stalled else STALL)
-            if self.stalled:                                     # too slow to fly: the nose drops until the wings carry again
-                target = min(target, -32)
+        elif not flap_in and not hover:
+            target -= 5+22*ss(800, 380, self.v)
         target = -58 if spin else 0 if hover else clamp(target, -82, 58 if flap_in else 50)
         if aim is not None:
             far = math.hypot(aim[0]-self.x, aim[2]-self.z)
             target = clamp(math.atan2(aim[1]+4-self.y, far)/D2R, -82, 70)
             flap_in = target > -12 or self.v < 500
-        rate = (target-self.gamma)*(1-math.exp(-(2.6 if dive else 3.2 if aim is None else 9)*dt))
-        if aim is None and not launching and not hover:          # wings pull harder the faster the air goes over them
-            most = max(.45, self.load()-cos(self.gamma*D2R))*G/max(self.v, 300)/D2R*dt
-            rate = clamp(rate, -most, most)
-        self.gamma += rate
-        if aim is not None or hover or launching or spin:
-            if not inp["free"] and not spin:
-                turn = self.steer(dt, *((2.1, 160 if hover else 118) if aim is None else (6, 260)))
-            if aim is None:
-                k = self.wheel*(120 if hover else 85)
-                self.heading += k*D2R*dt
-                turn += k
-            self.bank += (clamp(-turn*(.25+self.v/CRUISE*.55), -68, 68)-self.bank)*(1-math.exp(-5*dt))
-        else:                                                    # it leans first, and the lift of the leaning wings turns it
-            look, key, v = 0 if inp["free"] else clamp(self.yaw*2.1, -118, 118), self.wheel*85, max(self.v, 300)
-            most = math.acos(1/clamp(self.load(), 1.15, 3 if flap_in else 2))
-            lean = clamp(math.atan(-(look+key)*D2R*v/G), -most, most)/D2R
-            self.bank += (lean-self.bank)*(1-math.exp(-6*dt))
-            turn = -G*math.tan(clamp(self.bank, -75, 75)*D2R)/v/D2R
-            self.heading += turn*D2R*dt
-            self.yaw = clamp(self.yaw-turn*dt*abs(look)/(abs(look)+abs(key)+1e-6), -NECK_YAW, NECK_YAW)
+        self.gamma += (target-self.gamma)*(1-math.exp(-(2.6 if dive else 3.2 if aim is None else 9)*dt))
+        if not inp["free"] and not spin:
+            turn = self.steer(dt, *((2.1, 160 if hover else 118) if aim is None else (6, 260)))
+        k = (inp["left"]-inp["right"])*(120 if hover else 85)
+        if aim is None:
+            self.heading += k*D2R*dt
+            turn += k
         spin_v = self.to("spinV", 420 if spin else 0, 3, dt)
         if spin_v > 2:
             self.heading += spin_v*D2R*dt
+        self.bank += (clamp(-turn*(.25+self.v/CRUISE*.55), -68, 68)-self.bank)*(1-math.exp(-5*dt))
 
         # speed: gravity along the path, drag by wing area, thrust from the wings
         s = sin(self.gamma*D2R)
         if hover:
             acc = (40*(5 if inp["fwd"] else -1.5 if inp["back"] and inp["hover"] else 0)-self.v)*2.2
         elif inp["back"]:
-            acc = -G*s-250-6e-4*self.v**2                        # wings and tail against the air
-        elif launching:
-            acc = -G*s*.35-6.2e-5*self.v**2+105+max(0, 1-self.v/CRUISE)*950
+            acc = -1000
         else:
-            acc = -G*s-(9e-5*self.v**2 if spin else 1.7e-5*self.v**2 if dive else self.drag(self.v, 1/cos(clamp(self.bank, -75, 75)*D2R)))
-            if flap_in:                                          # so much power, more of it for a climb: the faster, the less push
-                acc += min(950, (1.45e5+3.6e5*ss(0, 25, self.gamma))/max(self.v, 100))
+            acc = -G*s*(.35 if flap_in else .85)-(2.2e-5 if dive else 9e-5 if spin else 6.2e-5)*self.v**2
+            if flap_in:
+                acc += 105+max(0, 1-self.v/CRUISE)*950
         if aim is not None:                                      # slower the closer it gets
             acc = clamp((clamp(math.sqrt(1300*math.dist(aim[:3], (self.x, self.y, self.z))), 260, max(self.v, 700))-self.v)*5, -2600, 500)
         self.v = clamp(self.v+acc*dt, -60 if hover or inp["back"] else 60, MAXV)
         self.lift *= math.exp(-2.6*dt)
         therm = self.thermal() if self.y < CEILING else 0
         gliding = aim is None and not (flap_in or dive or hover or spin or inp["back"])
-        self.sink = self.to("sink", 0 if flap_in or hover or aim is not None else 420*ss(STALL, 150, self.v), 3, dt)
+        self.sink = self.to("sink", 0 if flap_in or hover or aim is not None else 40+420*ss(STALL, 150, self.v), 3, dt)
         vy = self.v*s+self.lift-self.sink+(therm*260 if gliding else 0)
         if hover:
             vy = (130 if inp["up"] else -130 if inp["fast"] else -170 if not inp["hover"] else self.pitch*.9*inp["fwd"])+6*sin(self.t*3)
@@ -664,7 +642,7 @@ class Player:
             c["tu"+S], c["cu"+S] = tu, .3*(1-tu)
             if launching:
                 c["te"+S], c["pp"+S] = 35*(1-ss(0, .3, self.airT)), -45*(1-ss(.05, .4, self.airT))
-        c["pitch"] = self.gamma-7+self.to("tilt", tilt, 6, dt)+self.to("nose", 0 if hover or dive else 9*ss(1150, 600, self.v), 4, dt)
+        c["pitch"] = self.gamma-7+self.to("tilt", tilt, 6, dt)
         c["roll"] = self.bank
         self.view = [self.bank*.28*self.lean, 0]
         if self.man:
@@ -687,16 +665,6 @@ class Player:
                 self.man = None
         self.flight_head(dt, c)
         self.label = label
-
-    def drag(self, v, load=1.):
-        """Air resistance of spread wings: the body's grows with the speed, that of the lift when it is slow or pulls hard. Least at 11 m/s, where it
-        glides 10 m for every metre down."""
-        v = max(v, 1)
-        return 4.05e-5*v*v+5.9e7*min(load, (v/STALL)**2)**2/(v*v)     # below the stall the wings cannot carry the load, nor drag as if they did
-
-    def load(self):
-        """How many times its own weight the wings can lift at this speed."""
-        return min(5., (self.v/STALL)**2)
 
     def thermal(self):
         """Warm air rises over some of the roofs: one column in every 180 m of the city, up to 35 m wide."""
@@ -772,7 +740,7 @@ class Player:
             blocked = False
             if self.look < 0:
                 self.look, blocked = .2, not self.clear(t) or self.soft and abs(self.floor(t[0], t[2], t[1]+20)-t[1]) > 8
-            self.pull = [a*math.exp(-3*dt)+b for a, b in zip(self.pull, (inp["yaw"]+self.wheel*110*dt, inp["pitch"]))]
+            self.pull = [a*math.exp(-3*dt)+b for a, b in zip(self.pull, (inp["yaw"]+(inp["left"]-inp["right"])*110*dt, inp["pitch"]))]
             if blocked or math.hypot(*self.pull) > (LOOSE if self.soft else SNAP*self.magnetism+6) or any(inp[k] for k in ("back", "hover", "spin", "rollL", "rollR", "tumble", "free")):
                 self.aim = self.mark = None
                 self.dwell, self.rest = 0., .6 if self.soft else 1.2

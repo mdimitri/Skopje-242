@@ -231,34 +231,6 @@ class PerchTest(unittest.TestCase):
 
 
 class FlightTest(unittest.TestCase):
-    def test_glides_far_and_gets_out_of_a_stall(self):
-        p = make()
-        p.place(0, 20000, 0, 0)
-        p.mode, p.airT, p.v = "air", 9., 1300.
-        run(p, 5)
-        self.assertLess(p.v, 1050)                               # slower, and going down
-        x, y = p.x, p.y
-        run(p, 10)
-        self.assertTrue(7 < (p.x-x)/(y-p.y) < 12, (p.x-x)/(y-p.y))
-        p.v, p.gamma = 200., 0.
-        run(p, 6)
-        self.assertGreater(p.v, player.STALL)
-
-    def test_keys_turn_gently(self):
-        for mode in ("ground", "air"):
-            p = make()
-            if mode == "air":
-                p.place(0, 20000, 0, 0)
-                p.mode, p.airT, p.v = "air", 9., 1300.
-            speed, last, h = [], 0., p.heading
-            for i in range(120):
-                p.update(1/60, {**IDLE, "left": int(i < 60)})
-                speed.append((p.heading-h)*60/player.D2R)
-                h = p.heading
-            self.assertGreater(max(speed), 40)
-            self.assertLess(np.abs(np.diff([0]+speed)).max(), 18, mode)
-            self.assertLess(abs(speed[-1]), 4)
-
     def test_looking_at_a_place_lands_there(self):
         roof = lambda x, z, y: 300. if x > 1000 and y > 300 else 0.
         p = make(roof, wall=lambda x, z, y: x > 1000 and y < 299)
