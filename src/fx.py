@@ -15,7 +15,7 @@ def _gy(x, z):
 
 
 # UV columns in particles.frag. Dust and tyre mist share a porous edge.
-_CLOUD = {"s": 0, "e": 1, "p": 2, "f": 3, "x": 4}
+_CLOUD = {"s": 0, "e": 1, "p": 2, "f": 3, "x": 4, "u": 6}
 _NOISE = _SHADER = _LIGHTING = None
 
 
@@ -79,6 +79,22 @@ class Particles:
         c = int(207 - 167 * dark)
         self.emit("s", x, z, y, vx * .2, vz * .2, .85 + 1.35 * dark, n, .94 * big, 1.6 + 1.6 * dark,
                   (c, c, c), .48, 1.8 + dark, .32, base)
+
+    def dust(self, x, z, base, col, power=1., n=20, vx=0., vz=0.):
+        """Dust under beating wings: the air they push down hits the ground and rolls out in a ring, takes the fine dust along and drops the grit.
+        power: speed of that air, 1 = 2.8 m/s, a pigeon that jumps into the air."""
+        r = self.rng
+        turn = r.uniform(0, 6.28)
+        for i in range(n):
+            if len(self.p) >= self.max:
+                break
+            a, v, grit = turn+(i+r.uniform(-.4, .4))*6.283/n, 2.8*power*r.uniform(.25, 1.2), i % 5 == 4
+            c, s, d = math.cos(a), math.sin(a), r.uniform(.05, .13)
+            ttl = r.uniform(.5, .8) if grit else r.uniform(.9, 1.9)*(.6+.4*min(1., power))
+            tone = r.uniform(.6, .8) if grit else r.uniform(.92, 1.06)
+            self.p.append([x+c*d, base+.015, z+s*d, vx+c*v, r.uniform(.5, 1.5)*power if grit else v*r.uniform(.05, .22), vz+s*v, ttl, ttl,
+                           r.uniform(.005, .012) if grit else r.uniform(.12, .24), tuple(min(255, int(q*tone)) for q in col), .06 if not grit else 0.,
+                           -9.81 if grit else 0., r.uniform(0, 6.28), "d" if grit else "u", base+.004])
 
     @staticmethod
     def fire_source(b):
@@ -420,6 +436,18 @@ class Particles:
                         q[4] = 0.0
                         q[3] *= max(0.0, 1.0 - 7.0 * dt)
                         q[5] *= max(0.0, 1.0 - 7.0 * dt)
+                out.append(q)
+                continue
+            if k == "u":                                        # fine dust goes where the air goes: the ring slows as it widens, eddies lift and spread it
+                damp = math.exp(-3.4 * dt)
+                phase = q[12] + age * 5.
+                q[0] += (q[3] + .16 * math.sin(phase) + .22 * age) * dt
+                q[2] += (q[5] + .16 * math.cos(phase * 1.3) + .16 * age) * dt
+                q[1] = max(g0 + q[8] * .36, q[1] + (q[4] + .10 * math.sin(phase * .7) - .04) * dt)
+                q[3] *= damp
+                q[4] *= damp
+                q[5] *= damp
+                q[8] = math.sqrt(q[8] * q[8] + q[10] * dt)
                 out.append(q)
                 continue
             drag = 5. if k == "e" else 3.4 if k == "x" else 1.2

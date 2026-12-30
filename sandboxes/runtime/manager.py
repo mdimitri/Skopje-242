@@ -56,6 +56,90 @@ def text(msg, x, y, size=20, color=INK, bold=False, width=0, center=False):
     font.draw_text(msg, x, y, size, color, bold)
 
 
+def snapshot():
+    """The finished picture of this frame, before it goes to the window."""
+    rl.rl_draw_render_batch_active()
+    image = rl.load_image_from_screen()
+    shot = rl.load_texture_from_image(image)
+    rl.unload_image(image)
+    return shot
+
+
+def pause(title, items, aud=None, music=None, shot=None):
+    """The menu of a running mini-game. Returns the number of the chosen item, 0 (go on) for Esc, None when the window closes."""
+    sel, first = 0, True
+    try:
+        while not rl.window_should_close():
+            if music:
+                music.update()
+            if aud:
+                aud.update(paused=True)
+                aud.reap()
+            ui = Canvas()
+            if first:
+                ui.click = False
+            pick = None
+            rl.begin_drawing()
+            rl.clear_background(INK)
+            if shot:
+                rl.draw_texture_pro(shot, (0, 0, shot.width, shot.height), (0, 0, rl.get_screen_width(), rl.get_screen_height()), (0, 0), 0, (105, 105, 105, 255))
+            rl.begin_mode_2d(ui.camera)
+            try:
+                if not shot:
+                    rl.draw_rectangle_gradient_v(-2000, -720, 5280, 2160, (23, 45, 40, 255), INK)
+                top = 400-37*len(items)
+                text("ПАУЗА", 640, top-128, 64, GOLD, "cond", 0, True)
+                text(title, 640, top-54, 24, PAPER, True, 760, True)
+                sel = (sel+rl.is_key_pressed(rl.KEY_DOWN)-rl.is_key_pressed(rl.KEY_UP)) % len(items)
+                moved = rl.get_mouse_delta()
+                for i, label in enumerate(items):
+                    y = top+74*i
+                    if (moved.x or moved.y) and ui.hit(440, y, 400, 60):
+                        sel = i
+                    if i == sel:
+                        rl.draw_rectangle_rounded((435, y-5, 410, 70), .2, 6, GOLD)
+                    if ui.button(440, y, 400, 60, label, RED if i == len(items)-1 else GREEN):
+                        pick = i
+                if not first and rl.is_key_pressed(rl.KEY_ENTER):
+                    pick = sel
+                if not first and rl.is_key_pressed(rl.KEY_ESCAPE):
+                    pick = 0
+            finally:
+                rl.end_mode_2d()
+                rl.end_drawing()
+                first = False
+            if pick is not None:
+                return pick
+        return None
+    finally:
+        font.clear_latch()
+
+
+wanted = False                                                   # a mini-game asked for the settings during its frame
+
+
+def settings_button(ui, x, y, w, h):
+    global wanted
+    import menu
+    if menu.host and ui.button(x, y, w, h, "Подесувања"):
+        wanted = True
+
+
+def settings(aud=None):
+    """The game's own settings over a mini-game. False when the window closes."""
+    global wanted
+    import menu
+    wanted = False
+    hidden = rl.is_cursor_hidden()
+    rl.enable_cursor()
+    going = menu.run(*menu.host, aud=aud, settings_only=True) != "quit"
+    present.off()
+    if hidden:
+        rl.disable_cursor()
+    rl.poll_input_events()                                       # the Esc that closed the settings must not reach the game
+    return going
+
+
 def panel(ui, error, games, choice):
     row = min(77, 308//(len(games)-1))
     rl.draw_rectangle_gradient_v(0, 0, 1280, 720, (23, 45, 40, 255), INK)
@@ -70,7 +154,7 @@ def panel(ui, error, games, choice):
     text("Пробна игра", 706, 144, 40, RED, "cond")
     if games[choice] == "carwash":
         lines = ("Без промени во зачуваната игра.", "Избери кола и боја.", "150 секунди бесплатно",
-                 "A / D    Движење околу колата", "Десен клик    Пена     Лев клик    Вода", "Esc    Избери друга кола")
+                 "A / D    Движење околу колата", "Десен клик    Пена     Лев клик    Вода", "Esc    Пауза и мени")
     elif games[choice] == "vulcanizer":
         lines = ("Пробен налог за Југо.", "Крени ја колата со дигалка.", "Најди ги дупките и избери гума.",
                  "Намести го притисокот и балансирај.", "A / D    Пробно возење", "P    Слика по поправката")
@@ -141,6 +225,7 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
                         raise
                     key = None
                     error = "Неуспешно вчитување. Провери го дневникот."
+            stop = False
             rl.begin_drawing()
             rl.clear_background(INK)
             rl.begin_mode_2d(ui.camera)
@@ -155,15 +240,36 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
                     if selected == "back" or rl.is_key_pressed(rl.KEY_ESCAPE):
                         return True
                     key = games[choice] if not first and rl.is_key_pressed(rl.KEY_ENTER) else selected
-                elif not scene.frame(ui, min(rl.get_frame_time(), .075) if rl.is_window_focused() else 0):
-                    scene.close()
-                    scene = key = None
-                    if not qc:
-                        return True
+                else:
+                    going = scene.frame(ui, min(rl.get_frame_time(), .075) if rl.is_window_focused() else 0)
+                    stop = going == "pause"
+                    if not going:
+                        scene.close()
+                        scene = key = None
+                        if not qc:
+                            return True
             finally:
                 rl.end_mode_2d()
                 rl.end_drawing()
                 first = False
+            if wanted and not settings(aud):
+                return False
+            if stop:
+                import menu
+                items = ["Продолжи"]+["Подесувања"]*bool(menu.host)+[scene.BACK, "Излези"]
+                while (pick := pause(GAMES[key][0], items, aud, music)) is not None and items[pick] == "Подесувања":
+                    if not settings(aud):
+                        return False
+                if pick is None:
+                    return False
+                if items[pick] == scene.BACK:
+                    scene.back()
+                elif pick:
+                    scene.close()
+                    scene = key = None
+                    if not qc:
+                        return True
+                rl.poll_input_events()
         return False
     finally:
         if scene:

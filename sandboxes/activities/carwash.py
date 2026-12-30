@@ -53,6 +53,12 @@ class Scene:
         self.clean = rl.load_texture_from_image(image)
         rl.unload_image(image)
 
+    BACK = "Избери друга кола"
+
+    def back(self):
+        self.wash.close()
+        self.wash = None
+
     def prepare(self, volume):
         self.volume = volume
 
@@ -102,6 +108,8 @@ class Scene:
         rl.end_mode_2d()
         try:
             if self.wash:
+                if rl.is_key_pressed(rl.KEY_ESCAPE) and not (self.wash.result or self.wash.complete):
+                    return "pause"
                 if not self.wash.frame(rl.get_screen_width(),rl.get_screen_height(),dt):
                     self.wash.close()
                     self.wash = None

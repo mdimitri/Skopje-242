@@ -3,7 +3,7 @@ import math
 import pyray as rl
 import font
 
-from sandboxes.runtime.manager import box, text, INK, MILK, GOLD, PAPER, RED, GREEN
+from sandboxes.runtime.manager import box, settings_button, text, INK, MILK, GOLD, PAPER, RED, GREEN
 from .batch import Batch, Spread, COUNT, STAGES, TARGET, PEEL, TURNS, BITES, JAR
 from . import art, shelf, table, yard
 from .sounds import Sounds
@@ -208,6 +208,7 @@ class Scene:
             text("Незавршениот ајвар ќе се изгуби. Теглите во оставата остануваат.",640,322,21,PAPER,False,0,True)
             if u.button(379,408,245,54,"Продолжи") or key(rl.KEY_N):
                 self.confirm = False
+            settings_button(u,514,484,245,54)
             return not (u.button(648,408,245,54,"Излези",RED) or key(rl.KEY_Y))
         self.elapsed += dt
         step = self.stage

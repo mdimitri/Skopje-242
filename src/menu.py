@@ -186,6 +186,7 @@ EXPLORER_TAB = 7
 
 
 _cfg = None
+host = None                                     # (cfg, apply) of the running game, for the settings inside the mini-games
 
 
 def _voice_peer_rows(cfg):
@@ -960,6 +961,8 @@ def run(cfg, apply, in_game=False, draw_bg=None, aud=None, save_fn=None, music=N
     """Blocks until the player resumes or quits. `apply(cfg)` is called after every change; `save_fn(slot)` saves the game.
     -> 'play' | 'quit' | 'chars' (back to the character screen) | 'load1'..'load5'"""
     import savegame
+    global host
+    host = cfg, apply
     if not in_game and not settings_only:     # start: the title menu over the splash art
         while True:
             ch = title_menu(aud, music, cfg)

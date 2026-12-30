@@ -66,6 +66,10 @@ void main() {
         } else if (cell.x == 1.) { // exhaust
             a = density * (.095 + .34*(1.-col.r)) * smoothstep(0.,.09,t) * (1.-t);
             col *= shade * (1. - .58*dark);
+        } else if (cell.x == 6.) { // dust off the ground, seen from a hand's breadth away
+            a = density * .44 * smoothstep(0.,.05,t) * (1.-t) * (1.-t);
+            finalColor = vec4(col * shade * (1. - .62*dark), rim * a * (1. - smoothstep(4.,14.,gl_FragCoord.w)));
+            return;
         } else { // fine spray and low dust
             a = density * (.31 + .55*n.y) * (1.-t);
         }

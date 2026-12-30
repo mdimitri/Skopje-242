@@ -2661,6 +2661,7 @@ def main():
         from sandboxes.activities.ajvar import city as ajvar_city
         from sandboxes.runtime import manager as sandbox_manager, sites as activity_sites
         sim.sandbox_data = getattr(sim, "sandbox_data", {})
+        menu_mod.host = cfg, apply_cfg
         sim.ajvar = ajvar_city.Courtyards(ajvar_city.sites(world))
         hud.sites.extend(("ajvar", x, z, "Сезона на ајвар (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
     import carwash
@@ -2725,6 +2726,11 @@ def main():
                 restart_menu = [] if sim.pigeon.quit else ["--return-title"]
                 sim.pigeon.close()
                 break
+            continue
+        if sim.fishing and sandbox_manager.wanted:              # the settings button of its own menu
+            if not sandbox_manager.settings(aud):
+                break
+            dt_smooth = None
             continue
         sim.missions.enabled = mpg is None and not a.demo
         if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request) or local_request:
@@ -3634,6 +3640,11 @@ def main():
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
         if cp_on or sim.fishing:
             near_sv = 0.13
+        elif renderer.heli_view and ch_on:
+            # At altitude the chase camera has ample clearance behind the rotor.
+            # Ease the near plane out to recover depth precision on distant facades.
+            clearance = cam.position.y - world.ground_y(cam.position.x, cam.position.z)
+            near_sv = max(near_sv, min(4., (clearance-100.)*.04))
         sim.view_rect = (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate (street, chase and helicopter views too: their rectangle is the streamed ring, so far cars in view are not stepped at 20 Hz)
         if sf_on:
             cfx_, cfz_ = cam.target.x - cam.position.x, cam.target.z - cam.position.z

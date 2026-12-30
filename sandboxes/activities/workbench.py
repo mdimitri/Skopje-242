@@ -7,7 +7,7 @@ import random
 
 import pyray as rl
 import gl3d
-from sandboxes.runtime.manager import text, box, GOLD, MILK, GREEN, RED, INK
+from sandboxes.runtime.manager import text, box, settings_button, GOLD, MILK, GREEN, RED, INK
 
 DARK = (16,32,41,245)
 BLUE = (39,81,97,255)
@@ -247,12 +247,13 @@ class Activity:
             self.leave = True
         if self.leave:
             self.mix()
-            box(330,247,620,220,DARK)
+            box(330,247,620,286,DARK)
             text("Да ја прекинеш играта?",640,281,34,MILK,True,560,True)
             if ui.button(378,375,242,55,"Продолжи") or key(rl.KEY_ENTER):
                 self.leave = False
             elif ui.button(659,375,242,55,"Излези   Esc",RED):
                 return False
+            settings_button(ui,519,446,242,55)
             return True
         if key(rl.KEY_H):
             self.guide = not self.guide

@@ -230,6 +230,65 @@ class PerchTest(unittest.TestCase):
                         self.assertLess(math.dist(got, (px, py)), .02, (v.option, spread, px, py))
 
 
+class FlightTest(unittest.TestCase):
+    def test_glides_far_and_gets_out_of_a_stall(self):
+        p = make()
+        p.place(0, 20000, 0, 0)
+        p.mode, p.airT, p.v = "air", 9., 1300.
+        run(p, 5)
+        self.assertLess(p.v, 1050)                               # slower, and going down
+        x, y = p.x, p.y
+        run(p, 10)
+        self.assertTrue(7 < (p.x-x)/(y-p.y) < 12, (p.x-x)/(y-p.y))
+        p.v, p.gamma = 200., 0.
+        run(p, 6)
+        self.assertGreater(p.v, player.STALL)
+
+    def test_keys_turn_gently(self):
+        for mode in ("ground", "air"):
+            p = make()
+            if mode == "air":
+                p.place(0, 20000, 0, 0)
+                p.mode, p.airT, p.v = "air", 9., 1300.
+            speed, last, h = [], 0., p.heading
+            for i in range(120):
+                p.update(1/60, {**IDLE, "left": int(i < 60)})
+                speed.append((p.heading-h)*60/player.D2R)
+                h = p.heading
+            self.assertGreater(max(speed), 40)
+            self.assertLess(np.abs(np.diff([0]+speed)).max(), 18, mode)
+            self.assertLess(abs(speed[-1]), 4)
+
+    def test_looking_at_a_place_lands_there(self):
+        roof = lambda x, z, y: 300. if x > 1000 and y > 300 else 0.
+        p = make(roof, wall=lambda x, z, y: x > 1000 and y < 299)
+        p.place(0, 900, 0, 0)
+        p.mode, p.airT, p.v = "air", 9., 800.
+        p.pitch = -22.
+        run(p, .35)
+        self.assertIsNone(p.aim)
+        run(p, .6)
+        self.assertTrue(p.soft and p.aim is not None)
+        run(p, 5)
+        self.assertEqual((p.mode, round(p.y)), ("ground", 300))
+
+    def test_dust_rolls_out_and_settles(self):
+        import fx
+        cloud = fx.Particles(random.Random(2))
+        cloud.dust(0., 0., 5., (170, 150, 120), 1., 24)
+        self.assertEqual(len(cloud.p), 24)
+        far = []
+        for _ in range(40):
+            cloud.update(1/60)
+            far.append(np.mean([math.hypot(q[0], q[2]) for q in cloud.p if q[13] == "u"]))
+        steps = np.diff(far)
+        self.assertTrue(.3 < far[-1] < 1.5 and steps[:5].mean() > 3*steps[-5:].mean(), far[-1])
+        self.assertTrue(all(5 <= q[1] < 6 for q in cloud.p))
+        for _ in range(120):
+            cloud.update(1/60)
+        self.assertEqual(cloud.p, [])
+
+
 class VisionTest(unittest.TestCase):
     def test_bent_picture_never_leaves_the_drawn_one(self):
         from sandboxes.activities.pigeon.vision import Vision

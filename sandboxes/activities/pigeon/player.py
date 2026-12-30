@@ -117,6 +117,7 @@ class Player:
         self.rest, self.look, self.pull, self.push, self.twist, self.tilt, self.rail, self.magnetism = 0., 0., [0., 0.], 0., 0., 0., False, 1.
         self.bob = None
         self.dwell, self.ray, self.place_, self.soft, self.ready = 0., None, None, False, 0.         # how long it has looked at one landable place, the search for it, landing there
+        self.stalled = False
         self.wheel = 0.                                          # the A and D keys, winding in and out like the wheel of a car
         self.lively, self.lean = 1., 1.                          # sliders: how restless, how far the view leans into a turn
         self.ground_y = self.y
@@ -558,8 +559,9 @@ class Player:
             target = min(target, 0)-38
         elif not hover:                                          # no steeper than its speed can pay for: it settles into a glide, or into an easy climb
             target = min(target, lerp(16, 58, ss(480, 950, self.v)) if flap_in else lerp(-math.atan(min(self.drag(self.v, 1/cos(clamp(self.bank, -75, 75)*D2R)), 700)/G)/D2R, 50, ss(920, 1500, self.v)))
-            if self.v < STALL:                                   # too slow to fly: the nose drops until the wings carry again
-                target = min(target, -40*ss(STALL, 330, self.v))
+            self.stalled = not flap_in and self.v < (STALL*1.35 if self.stalled else STALL)
+            if self.stalled:                                     # too slow to fly: the nose drops until the wings carry again
+                target = min(target, -32)
         target = -58 if spin else 0 if hover else clamp(target, -82, 58 if flap_in else 50)
         if aim is not None:
             far = math.hypot(aim[0]-self.x, aim[2]-self.z)

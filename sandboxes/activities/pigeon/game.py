@@ -10,6 +10,7 @@ import numpy as np
 import pyray as rl
 
 import font
+from sandboxes.runtime import manager
 from sandboxes.runtime.manager import GOLD, INK, MILK, PAPER, RED, Canvas, text
 
 from .beak import Beak
@@ -25,8 +26,8 @@ GESTURES = {rl.KEY_ONE: "peck", rl.KEY_TWO: "coo", rl.KEY_THREE: "ruffle-and-sha
             rl.KEY_FIVE: "bow-and-coo", rl.KEY_SIX: "preen-left-wing", rl.KEY_SEVEN: "poop", rl.KEY_EIGHT: "scratch-head", rl.KEY_NINE: "yawn"}
 HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење, лет, нишање на тенко место"), ("Space", "скок / држи 1 с за лет"), ("Shift", "трчање / нуркање"), ("S", "кочење и слетување"), ("Слетај", "гледај половина секунда во место и гулабот сам слетува"),
         ("F", "лебдење"), ("Q E X Z", "буре, салто, вител"), ("Alt", "слободен поглед"), ("1 – 9", "колвање, гугање, чистење…"), ("B", "друг вид очи"),
-        ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("O", "подесувања"), ("Esc", "друго маало"))
-EYES, CHASE, TOP = range(3)
+        ("C", "поглед: очи, одзади, слободно околу гулабот, одозгора"), ("H", "помош"), ("O", "подесувања"), ("Esc", "пауза и мени"))
+EYES, CHASE, ORBIT, TOP = range(4)
 
 
 # ------------------------------------------------------------------ choosing
@@ -253,7 +254,7 @@ class Roam:
             self.wind.looping = True
             rl.set_music_volume(self.wind, 0.)
             rl.play_music_stream(self.wind)
-        self.help = HELP[:-1]+(("Esc", "назад во човек"),) if home else HELP
+        self.help, self.orbit, self.paused, self.shot = HELP, [0., 0.], False, None
         self.start(hood, bird, name)
 
     def start(self, hood, bird, name):
@@ -351,11 +352,20 @@ class Roam:
             self.skip_mouse -= 1
             k = 0
         i["yaw"], i["pitch"] = -d.x*k, -d.y*k
+        if self.view == ORBIT:                                   # the mouse only turns the camera: the bird goes by its keys and evens out by itself
+            self.orbit = [self.orbit[0]+i["yaw"], clamp(self.orbit[1]+i["pitch"], -80, 60)]
+            i["yaw"] = i["pitch"] = 0
+            if self.p.aim is None:
+                e = math.exp(-3*rl.get_frame_time())
+                self.p.yaw *= e
+                self.p.pitch = 28*i["up"]*(1-e)+self.p.pitch*e
         for key, name in GESTURES.items():
             if hit(key) or (name == "peck" and rl.is_mouse_button_pressed(0)):
                 self.gesture(name)
         if hit(rl.KEY_C):
-            self.view = (self.view+1) % 3
+            self.view = (self.view+1) % 4
+            if self.view == ORBIT:
+                self.orbit = [self.p.heading/D2R+self.p.yaw, self.p.pitch*.8]
         if hit(rl.KEY_B) and self.view == EYES:
             self.vision.step()
         if hit(rl.KEY_H):
@@ -374,8 +384,10 @@ class Roam:
 
     def update(self, dt, inp):
         p, k = self.p, self.k
-        was = {o[0]: o[1] for o in p.over}
+        was, before = {o[0]: o[1] for o in p.over}, p.mode
+        fall, fast = p.vy, p.v
         pose = p.update(dt, inp)
+        self.dust(before, fall, fast)
         # what is heard comes from the motion and from the gestures' own cues
         for s in p.heard:
             self.play(*s)
@@ -402,6 +414,31 @@ class Roam:
         self.low += ((p.mode != "air")-self.low)*(1-math.exp(-4*dt))
         self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 10.4)*self.low*(.35 if p.mode == "perch" and not p.rail else 1.), self.c.cfg.get("pigeon_legs", .32))
         self.pose = pose
+
+    def dust(self, before, fall, fast):
+        """The wings blow dust off the ground: a cloud at take-off and landing, a little with every beat close to it."""
+        p, k, now = self.p, self.k, self.p.mode
+        down, up = ("ground", "perch"), ("ground", "jump", "perch")
+        h = (p.y-p.ground_y)*k
+        if now in down and before not in down:
+            power, n = .45+.5*clamp((abs(fall)+.3*fast)/300), 30
+        elif before in up and now == "air" or before == "ground" and now == "jump":
+            power, n = (1., 34) if now == "air" else (.6, 16)
+        elif now in ("air", "jump", "land") and h < 1.3 and any(s[0] == "flap" for s in p.heard):
+            power, n = .75*(1-h/1.3), 4
+        else:
+            return
+        w, x, z, y = self.city.w, p.x*k, p.z*k, (p.y-.3 if now == "perch" else p.ground_y)*k
+        wet = 1-ss(.15, .6, self.c.wx.wetness)
+        if now == "perch" or before == "perch":
+            power, n = power*.5, 5
+        n = round(n*wet)
+        if not n or p.wet(p.x, p.z, p.ground_y):
+            return
+        ground = y < w.ground_y(x, z)+.4
+        col = (176, 170, 160) if not ground else (156, 151, 144) if w.surface(x, z) == 3 else (170, 150, 120)
+        v = p.v*k*.12
+        self.c.particles.dust(x, z, y, col, power, n, math.cos(p.heading)*v, -math.sin(p.heading)*v)
 
     def carry(self, dt):
         """The city has moved: a bird on a roof, on a train or on somebody's head goes along, and a bird in the way is pushed aside."""
@@ -458,8 +495,9 @@ class Roam:
             t = np.array((p.x, p.y+8, p.z))
             look, eye, near = t, t+(0, self.above/k, 0), .3
             top = np.array((math.cos(p.heading), 0, -math.sin(p.heading)))
-        elif self.view == CHASE:
-            q = turn((0, 1, 0), yaw-math.pi/2) @ turn((1, 0, 0), clamp(p.pitch*.8, -70, 60)*D2R)
+        elif self.view in (CHASE, ORBIT):
+            a, b = (yaw, clamp(p.pitch*.8, -70, 60)) if self.view == CHASE else (self.orbit[0]*D2R, self.orbit[1])
+            q = turn((0, 1, 0), a-math.pi/2) @ turn((1, 0, 0), b*D2R)
             t = np.array((p.x, p.y+15, p.z))
             eye = t
             for n in range(1, 13):                               # stop in front of a wall behind the bird
@@ -535,10 +573,7 @@ class Roam:
         p.magnetism = cfg.get("pigeon_snap", 1.)
         p.lively, p.lean = cfg.get("pigeon_fidget", 1.), cfg.get("pigeon_roll", 1.)
         if rl.is_key_pressed(rl.KEY_ESCAPE):
-            if self.home:
-                self.leave = True
-                return
-            return self.menu()
+            self.paused = True                                   # this frame is still drawn: it is the picture behind the menu
         if rl.is_key_pressed(rl.KEY_O):
             return self.options()
         try:
@@ -574,6 +609,9 @@ class Roam:
             rl.set_music_pitch(self.wind, .85+.45*fast)
             rl.update_music_stream(self.wind)
         self.render(sw, sh, dt, x, y, z)
+        if self.paused:
+            self.paused = False
+            self.menu()
 
     def idle(self):
         return dict.fromkeys(("fwd", "back", "left", "right", "up", "tap", "fast", "hover", "rollL", "rollR", "tumble", "spin", "free", "yaw", "pitch"), 0)
@@ -597,14 +635,37 @@ class Roam:
         self.c.aud.loop("amb_wind_high", 0.)
         if self.wind:
             rl.set_music_volume(self.wind, 0.)
-        pick = choose(aud=self.c.aud, back="Главно мени")
-        if pick:
-            if self.cover:
-                rl.unload_texture(self.cover)
-            self.start(*pick)
-        else:
-            self.leave = True
-            self.quit = pick is False
+        items = ["Продолжи", "Подесувања"]+([] if self.home else ["Друго маало"])+["Назад во човек" if self.home else "Главно мени"]
+        try:
+            while True:
+                pick = manager.pause(self.name, items, aud=self.c.aud, shot=self.shot)
+                if pick == 0:
+                    break
+                if pick == 1:
+                    self.options()
+                    rl.enable_cursor()
+                    if self.leave:
+                        return
+                elif pick == 2 and not self.home:
+                    to = choose(aud=self.c.aud)
+                    if to:
+                        if self.cover:
+                            rl.unload_texture(self.cover)
+                        self.start(*to)
+                        break
+                    if to is False:
+                        self.leave = self.quit = True
+                        return
+                else:
+                    self.leave, self.quit = True, pick is None
+                    return
+        finally:
+            if self.shot:
+                rl.unload_texture(self.shot)
+                self.shot = None
+        rl.disable_cursor()
+        rl.poll_input_events()
+        self.skip_mouse = 2
 
     def render(self, sw, sh, dt, x, y, z):
         import gl3d
@@ -690,6 +751,8 @@ class Roam:
             present.set_dark(dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             c.after_draw and c.after_draw()
+            if self.paused:
+                self.shot = manager.snapshot()
             rl.end_drawing()
         st.update(want, True, 14. if self.cover else 4.)
 
