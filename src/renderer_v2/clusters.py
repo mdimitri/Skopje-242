@@ -148,6 +148,7 @@ class StaticDraw(City):
     """Exact parent or child ranges of nearby buildings, including walk-in interiors."""
     def __init__(self):
         self._init_kernel(hierarchy=True)
+        self.identity = RL.MatrixIdentity()
         self.capacity = self.output = 0
         self.ranges = {}
 
@@ -168,7 +169,16 @@ class StaticDraw(City):
             self.output = buffer(INDIRECT,self.capacity*16)
 
     def draw_model(self,model,fr):
-        entry = self.ranges.get(model.meshes[0].vaoId)
+        from . import geometry
+        vao = model.meshes[0].vaoId
+        scene = geometry.ACTIVE
+        if scene is not None:
+            if vao in scene.live:
+                if scene.submit(scene.live[vao],model.materials[0],self.identity):
+                    return True
+            else:
+                scene.request(vao)
+        entry = self.ranges.get(vao)
         if entry is None:
             return False
         self.input,count,center,radius = entry

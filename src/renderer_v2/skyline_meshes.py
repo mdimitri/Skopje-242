@@ -59,6 +59,10 @@ class SkylineMeshes:
                 cost = sum(n for mat,_,n in spans) + (ch["m"][17][1] if ultra else 0)
                 self.sites[key] = boxes, cost, spans
 
+        from . import geometry
+        if geometry.ACTIVE:
+            self.projection = geometry.SiteTable(self.sites,self.ultra,world.chunk)
+
     def _read(self, key):
         # Keep the whole chunk under one owner, including ordinary neighbours
         # and plinths. Never include road and prop runs after the building spans.
@@ -83,7 +87,7 @@ class SkylineMeshes:
             parts.append((mat,streams,None))
         return parts
 
-    def select(self, keys, near, fr, fade_start):
+    def _rank(self, keys, near, fr, fade_start):
         px, _, pz = fr.p
         side = self.world.chunk
         candidates = []
@@ -120,6 +124,12 @@ class SkylineMeshes:
                 priority *= (1.15 if retained else 1.) / math.sqrt(cost+60000)
                 candidates.append((regular, key in near, -priority, key, cost, coverage))
 
+        return candidates
+
+    def select(self, keys, near, fr, fade_start):
+        table = getattr(self,"projection",None)
+        candidates = (table.rank(self.sites,self.ultra,keys,near,self.selected,fr,fade_start)
+                      if table else self._rank(keys,near,fr,fade_start))
         budget = MAX_CORNERS
         selected = set()
         uploads = []
@@ -195,6 +205,8 @@ class SkylineMeshes:
                 if mat != 3:
                     gl3d.apply_building_detail(model,mat)
                     surfacepack.bind(model)
+                if bounds is None:
+                    gl3d.queue_geometry(model,arrays)
                 if bounds is not None and gl3d.building_detail():
                     self.gpu.add(model,bounds)
                 self.partial.append(model)

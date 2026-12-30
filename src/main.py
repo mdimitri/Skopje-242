@@ -1021,6 +1021,12 @@ def main():
     loader.draw()
     sunshadow = SunShadow(None, None)
     renderer = Renderer(None, None, None)
+    if hasattr(frame_native.driver,"bind_geometry"):
+        try:
+            gl3d.geometry.ACTIVE = gl3d.geometry.Scene()
+            frame_native.driver.bind_geometry(gl3d.geometry.ACTIVE)
+        except (OSError, RuntimeError, AttributeError) as err:
+            log(f"[geometry] source meshes: {err}")
     renderer.ped_detail = cfg["character_detail"] + 1
     renderer.log = log
     loader.tick(.45, "car & pedestrian models")
@@ -3772,6 +3778,8 @@ def main():
         present.reflections.prepare(cam, key, city, sim.clock.dark)
         present.begin(True)
         renderer.opaque_depth = (present.depth,present.rt.texture.width,present.rt.texture.height) if sf_on else None
+        if gl3d.geometry.ACTIVE:
+            gl3d.geometry.ACTIVE.begin(present.rt.texture.height if sf_on else sh)
         renderer.facade_jitter = present.facade_offset() if sf_on and cfg["aa"] else None
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
@@ -4153,6 +4161,11 @@ def main():
         sim.mowing.close()
     if wash is not None:
         wash.close()
+    if gl3d.geometry.ACTIVE:
+        scene = gl3d.geometry.ACTIVE
+        gl3d.geometry.ACTIVE = None
+        frame_native.driver.bind_geometry(None)
+        scene.close()
     renderer.close_ped_models()
     if getattr(renderer, "farview", None) is not None:
         renderer.farview.close()

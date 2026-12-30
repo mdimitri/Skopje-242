@@ -10,7 +10,10 @@ from collections import deque
 import os
 import sys
 
+import modelpages
+
 _EX = None
+_PAGES = None
 _WORKERS = 0
 _ON = os.environ.get("SK242_MODELPOOL", "1") != "0"
 
@@ -73,8 +76,9 @@ def _set_eco():
     return True
 
 
-def _watch_parent():
+def _watch_parent(storage):
     """A forced Windows exit can leave the pool blocked on its task queue indefinitely."""
+    modelpages.attach(storage)
     if os.name == "nt":
         import multiprocessing
         import threading
@@ -90,7 +94,7 @@ def _watch_parent():
 def start(startup_burst=True):
     """Start the workers (call while loading: a process start must not land inside a frame).
     With startup_burst=True, uses up to 16 full-speed P+E cores during loading; call set_gameplay_mode() after warm_models."""
-    global _EX, _WORKERS
+    global _EX, _WORKERS, _PAGES
     if _EX is not None or not _ON or (getattr(sys, "frozen", False) and not hasattr(sys, "_MEIPASS")):
         return _EX
     try:
@@ -103,7 +107,14 @@ def start(startup_burst=True):
         try:
             if mf is not None:
                 del main.__file__                          # spawned workers must not re-run main.py (it opens a window)
-            _EX = cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn"), initializer=_watch_parent)
+            context = mp.get_context("spawn")
+            if not startup_burst:
+                try:
+                    _PAGES = modelpages.Pages(context)
+                except (MemoryError, OSError):
+                    _PAGES = None
+            _EX = cf.ProcessPoolExecutor(n, mp_context=context, initializer=_watch_parent,
+                                         initargs=(_PAGES.storage if _PAGES else None,))
             _WORKERS = n
             for _ in range(n):
                 _EX.submit(_warm, not startup_burst)       # starts the n workers now and imports gl3d in each
@@ -112,7 +123,7 @@ def start(startup_burst=True):
                 main.__file__ = mf
     except Exception as e:  # noqa: BLE001 - no pool: models are built in the frame as before
         print(f"[modelpool] off: {e}")
-        _EX = None
+        _EX = _PAGES = None
         _WORKERS = 0
     return _EX
 
@@ -137,7 +148,8 @@ def set_gameplay_mode():
 
 
 def stop():
-    global _EX, _WORKERS
+    global _EX, _WORKERS, _PAGES
+    _PAGES = None
     if _EX is not None:
         try:
             _EX.shutdown(wait=False, cancel_futures=True)
@@ -174,7 +186,11 @@ class Builder:
         if _EX is None or len(self.jobs) >= self.limit or key in self.failed:
             return False
         try:
-            job = self.jobs[key] = _EX.submit(_job, spec)
+            pages = _PAGES
+            page = pages.free.popleft() if pages and pages.free else None
+            job = (_EX.submit(modelpages.publish, _job, spec, page) if page is not None
+                   else _EX.submit(_job, spec))
+            self.jobs[key] = job, pages, page
             job.add_done_callback(lambda _, q=self.completed: q.append(key))
         except Exception:  # noqa: BLE001 - pool broken: build in the frame from now on
             stop()
@@ -190,7 +206,8 @@ class Builder:
         done = {self.completed.popleft() for _ in range(len(self.completed))}
         for key in [k for k in self.jobs if k in done]:
             try:
-                out.append((key, self.jobs.pop(key).result()))
+                job, pages, page = self.jobs.pop(key)
+                out.append((key, job.result() if page is None else pages.receive(page, job)))
             except Exception:  # noqa: BLE001
                 self.failed.add(key)
         return out

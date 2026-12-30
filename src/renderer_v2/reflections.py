@@ -18,7 +18,7 @@ class Reflections:
         self.target = color_fn(960, 860+SIZE*len(HEIGHTS)*PLANES)
         self.pitch = 0.
         self.stage = make_target(960, 160)
-        self.program = rl.load_shader_from_memory(VS,shader("probe.frag"))
+        self.program = rl.load_shader_from_memory(VS,shader("probe.frag")+"\n"+shader("shell.glsl"))
         if self.program.id in (0,rl.rl_get_shader_id_default()):
             raise RuntimeError("reflection probe shader failed")
         self.loc = {key:rl.get_shader_location(self.program,key) for key in ("origin","light","weather")}
@@ -72,7 +72,7 @@ class Reflections:
             rl.rl_set_matrix_projection(rl.matrix_perspective(math.pi*.5,1.,.25,250.))
             gl3d._put(self.program,self.loc,"origin",rl.SHADER_UNIFORM_VEC3,[x,y,z])
             gl3d._put(self.program,self.loc,"light",rl.SHADER_UNIFORM_VEC4,self.light)
-            gl3d._put(self.program,self.loc,"weather",rl.SHADER_UNIFORM_VEC4,[d,0.,0.,0.])
+            gl3d._put(self.program,self.loc,"weather",rl.SHADER_UNIFORM_VEC4,[d,float(getattr(city,"shells",False)),0.,0.])
             if city.tex is not None:
                 self.material.maps[0].texture=city.tex
             keys = self.keys

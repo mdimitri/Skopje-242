@@ -1115,6 +1115,7 @@ class Renderer:
     def _upload_ped(self, key, data):
         arrays, grip = data
         model = gl3d.make_model(*arrays)
+        gl3d.queue_geometry(model, arrays)
         tier = key[-1]
         from renderer_v2.motion import TOPOLOGY
         import zlib
@@ -1153,6 +1154,8 @@ class Renderer:
             face, look = self._faces[mesh.vaoId], look or (None if arch >= 100 else (0., None, 0.))
             pos = face.corners(look) if look is not None else None
             if pos is not None:
+                if gl3d.geometry.ACTIVE:
+                    gl3d.geometry.ACTIVE.forget(mesh.vaoId)
                 rl.update_mesh_buffer(mesh, 0, rl.ffi.cast("void *", rl.ffi.from_buffer(pos)), pos.nbytes, face.start * 12)
         return visual
 
@@ -1394,6 +1397,7 @@ class Renderer:
             if kind == "counter":
                 if k not in self.market_models:
                     self.market_models[k] = gl3d.object_detail(gl3d.make_model(*arrs),"cloth",k[0])
+                    gl3d.queue_geometry(self.market_models[k],arrs)
                     uploaded += 1
                 continue
             if kind == "ped":

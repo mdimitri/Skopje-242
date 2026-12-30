@@ -7,6 +7,51 @@ WALLS = np.array([(214, 204, 186), (226, 220, 206), (196, 186, 170), (232, 214, 
 ROOFS = np.array([(150, 148, 146), (168, 92, 70), (128, 128, 130), (176, 170, 160)], np.float32)
 
 
+# Base walls and roofs from the bmesh stage, before relief, fixtures and
+# clutter. There are far fewer corners here than in the general solid stream.
+SHELL_MATS = (0,1,2,4,5,7,8,9,10,11)
+
+
+def shells(world, key, ids):
+    """Reuse an actual shell only when its footprint identifies one owner."""
+    ch = world.chunks.get(key,{})
+    records = ch.get("lod",())
+    if not records:
+        return None,ids
+    owners = {}
+    for i in ids:
+        box = tuple(round(float(v),2) for v in world.buildings[i]["bb"])
+        owners[box] = i if box not in owners else None
+    used, parts, streams = set(), [], {}
+    for _,_,spans in records:
+        runs = [(m,s,s+n) for m,s,n in spans if m in SHELL_MATS and n]
+        if not any(m==2 for m,_,_ in runs):
+            continue
+        walls = []
+        for m,a,b in runs:
+            if m not in streams:
+                streams[m] = world.mesh_arrays(*ch["m"][m])
+            if m!=2:
+                walls.append(streams[m][0][a:b])
+        if not walls:
+            continue
+        p = walls[0] if len(walls)==1 else np.concatenate(walls)
+        x,_,z = p.min(axis=0)
+        X,_,Z = p.max(axis=0)
+        i = owners.get(tuple(round(float(v),2) for v in (x,z,X,Z)))
+        if i is None or i in used:
+            continue
+        used.add(i)
+        for m,a,b in runs:
+            pos,uv,col = streams[m]
+            rgba = col[a:b].copy()
+            rgba[:,3] = 255-m
+            parts.append((pos[a:b],uv[a:b],rgba))
+    if not parts:
+        return None,ids
+    return tuple(np.concatenate(group) for group in zip(*parts)),[i for i in ids if i not in used]
+
+
 def region(chunks, sun):
     return [(key, mesh(rows, sun)) for key, rows in chunks]
 

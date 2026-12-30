@@ -1,6 +1,8 @@
 """Trains on the railway built by tools/rail.py: a few three-car trains run up and down the longest lines, wait at the
 stations, and close the level crossings (barriers down, road traffic stops) while they pass."""
 import math
+import sys
+from frame_native import install
 import numpy as np
 
 import pyray as rl
@@ -225,3 +227,6 @@ class Trains:
                 else:
                     rl.draw_cube(rl.Vector3(sgn * 3.6, 2.5, 0), 0.14, 5.0, 0.14, BAR[0])
                 rl.rl_pop_matrix()
+
+
+install(sys.modules[__name__], Line)

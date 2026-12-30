@@ -1,6 +1,8 @@
 """Street people as drawn: limits on how fast they turn and move on screen, and no flicking between standing and walking.
 The simulation steps far walkers in bigger steps, shoves overlapping ones apart and snaps headings; none of that is shown raw."""
 import math
+import sys
+from frame_native import install
 import time
 
 import characterart as C
@@ -68,3 +70,6 @@ def smooth(peds, player, now=None):
         for key in [k for k, v in _state.items() if now - v[5] > 2.]:
             del _state[key]
     return out
+
+
+install(sys.modules[__name__])

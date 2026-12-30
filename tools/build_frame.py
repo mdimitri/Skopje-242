@@ -71,7 +71,7 @@ lighting = {
 class ModuleNames(ast.NodeTransformer):
     """Keep live references to game globals without importing the game at build time."""
     def __init__(self, module, names):
-        self.module, self.names = module, set(names.split())
+        self.module, self.names = module, names
 
     def visit_Name(self, node):
         if node.id in self.names:
@@ -79,9 +79,11 @@ class ModuleNames(ast.NodeTransformer):
         return node
 
 
-def compile_methods(module, cls, methods, globals_, helpers=None):
+def compile_methods(module, cls, methods, globals_, helpers=None, *, group=None):
     text = (src / (module+".py")).read_text(encoding="utf-8")
     module = Path(module).name
+    if group:
+        module += "_" + group
     ref = module + "_module"
     tree = ast.parse(text)
     scopes = {c.get_name(): c for c in symtable.symtable(text, module, "exec").get_children()}
@@ -106,12 +108,13 @@ def compile_methods(module, cls, methods, globals_, helpers=None):
         for f in nodes:
             if isinstance(f, ast.FunctionDef) and f.name in selected:
                 stamp(module, text, f)
+                references = used_globals(scopes[f.name]).intersection(globals_.split())
                 fields = ", ".join(f"{key}=cython.double" for key in selected[f.name].split())
                 if fields:
                     result += f"@cython.locals({fields})\n"
                 if selected is methods:
                     f.name = module+"_"+f.name
-                result += ast.unparse(ModuleNames(ref, globals_).visit(f)) + "\n"
+                result += ast.unparse(ModuleNames(ref, references).visit(f)) + "\n"
     result += f"def install_{module}(module):\n    global {ref}\n    {ref} = module\n"
     for name in methods:
         result += f"    module.{owners[name]}.{name} = {module}_{name}\n"
@@ -122,6 +125,23 @@ def compile_methods(module, cls, methods, globals_, helpers=None):
 
 code += compile_methods("hud", (), {}, "RL _mm_quad", {
     "_mm_traffic": "cx cy wr ox oy scale x y w h mx my rr bx by qx qy"})
+code += compile_methods("hud", "Hud", {"draw":""},
+                        "DEATH_REASONS RL TXT _MM_RING _draw_network _mm_disc _mm_traffic font hk maplegend rl time vehicles wantedhud",
+                        group="Hud")
+code += compile_methods("actors", "Sim", {"update":"dt", "_traffic_crashes":"", "_parked":""},
+                        "CIRC FUEL_KM KO_RECOVER_S LOD_FAR2 LOD_NEAR2 WEAPONS WRECK_FADE _At _RAD _apart actions "
+                        "body_pairs body_physics bump characterart clear_secs clock collide_bodies collide_static drive "
+                        "escride fly kernels push_from_box settle suspension trains vehicles _cells_flat _near_flat door_point slang Body",
+                        group="Sim")
+code += compile_methods("actors", "Traffic", {"update":"dt fx fy"},
+                        "Body Car TRAFFIC_PED_MODES TRAFFIC_SPEED_FACTOR _PED_R _lod_far _rank articulated_steer_limit "
+                        "brake_speed follow_speed garbage lane_bounds movement_lanes parts pivot_x ride tow turn_indicator "
+                        "turn_radius_factor vehicles", group="Traffic")
+code += compile_methods("trains", "Line", {"at":"s t"}, "")
+code += compile_methods("pedsmooth", (), {}, "C HOLD MAX_SPEED MAX_TURN SNAP TAU _gait _state _swept time",
+                        {"_gait":"", "smooth":"x z h dt ease dx dz step turn"})
+code += compile_methods("gl3d", (), {}, "_sun_state _wet_state _lamp_state _put ffi rl BEAM_RAYS _uniform_driver",
+                        {"_sun_push":"", "_lamp_push":"", "_wet_push":"", "_put":""})
 code += compile_methods("trafficproc", "TrafficProc", {"step": "dt fx fy frame_dt", "peds_post": "fx fy d2"},
                         "DISPATCH_MIN_S MAX_CATCHUP PEDS_ON REPLY_TIMEOUT _SETTERS _assign1 _set _state "
                         "actors np pickle shards time _glide _reckon _settle PED_BACK2 PED_OUT2")
@@ -136,12 +156,14 @@ code += compile_methods("actors", "Peds",
                         "push_from_box talk vehicles _PED_R_LEN _PED_R_TAB over_budget")
 code += compile_methods("world", "World",
                         {"th":"x y st fx fy tx ty a b", "ground_y":"", "_ground_y_uncached":"x y st dx dy fx fy mx my tx ty gi gin a b t inv_cell",
+                         "level":"", "on_island":"", "surface":"", "quay_cut":"",
                          "_road_surface_height":"x y", "pedestrian_ground":"x y",
                          "_between_carriageways":"x y ax ay dx dy half l2 t px py d l g ux uy vx vy g2 ux2 uy2 vx2 vy2"},
                         "_GROUND_MISS zlib")
 code += compile_methods("gtchall", "Hall", {"in_hall":"x z x0 x1 z0 z1"}, "",
                         {"_in":"x z ax az bx bz"})
-code += compile_methods("maplayers", "Layers", {"clusters":""}, "defaultdict")
+code += compile_methods("maplayers", "Layers", {"clusters":"", "minimap":""},
+                        "defaultdict ICONS chain live_points rl vehicles", {"live_points":""})
 
 code += compile_methods("markets", (), {}, "marketmoves", {
     "stall":"hour t phase density step", "approach":"step u",
@@ -151,10 +173,12 @@ code += compile_methods("night", "Night", lighting,
                         "clock _col rl vehicles LIGHT_CARS_STREET LIGHT_CARS time FAR_LIGHT2 BEAM_MAX2 "
                         "gl3d carbody LightMap CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
 code += compile_methods("render", ("Renderer","Frustum"),
-                        {"_actors":"rx0 ry0 rx1 ry1 fpx_ fpy_ fpz_ ffx ffy ffz frx frz fux fuy fuz fth ftv fkh fkv ffar dx_ dy_ dz_ zc_",
+                        {"draw":"", "_visible_meshes":"", "_collect_models":"",
+                         "_actors":"rx0 ry0 rx1 ry1 fpx_ fpy_ fpz_ ffx ffy ffz frx frz fux fuy fuz fth ftv fkh fkv ffar dx_ dy_ dz_ zc_",
                          "_draw_vehicle_models":"", "_draw_ped_models":"fpx height_px", "_moving_part":"", "shadow_actors":"x z",
                          "_in":"x z pad", "_cached_ped":"", "ped_model":"", "_ped_visual":"", "market_tick":"",
                          "depth":"x y z px py pz fx fy fz", "sphere":"x y z r px py pz dx dy dz zc xc yc"},
+                        "DETAIL_MATS Frustum LOD_PPM WIND_SWAY _gl bake bind_graphics farview fieldart grass os np carsketch "
                         "heromesh WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
                         "carmesh gl3d modelpool time vehicles weaponart character_tier "
                         "civicmoves rescueart streetreactions _tumble_mat",

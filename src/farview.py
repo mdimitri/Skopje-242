@@ -1,5 +1,5 @@
 """Far city ring: real-building facade captures on prisms and depth-correct sprites.
-Legacy worlds and pending captures use footprint blocks. Trees use the shared foliage atlas. GPU captures are prepared before the main 3D pass, within a frame budget.
+Legacy worlds and unmatched buildings use footprint blocks. Trees use the shared foliage atlas. GPU captures are prepared before the main 3D pass, within a frame budget.
 """
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -55,7 +55,7 @@ float forestNoise(vec2 p){
                mix(forestHash(i+vec2(0,1)),forestHash(i+vec2(1)),f.x),f.y)-.5;
 }
 out vec4 finalColor;
-""" + FAR_FN + gl3d.HORIZON_FN + gl3d.tree_view_glsl() + """void main(){
+""" + renderer_v2.shader("shell.glsl") + FAR_FN + gl3d.HORIZON_FN + gl3d.tree_view_glsl() + """void main(){
   vec3 n = cross(dFdx(wp), dFdy(wp));
   float l = length(n);
   n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
@@ -64,7 +64,13 @@ out vec4 finalColor;
   if(col.a < .5 && fade.w >= 0. && uv.y >= 0.){
     vec3 sampleAt = treeSample(uv,vec2(textureSize(texture0,0)));
     texel = textureLod(texture0,sampleAt.xy,sampleAt.z);
-  }else texel = texture(texture0,uv);
+  }
+#ifdef SHELL_ATLAS
+  else if(fade.w>=0. && col.a>.9){
+    texel=shellTile(texture0,uv,col.a);
+  }
+#endif
+  else texel = texture(texture0,uv);
   vec3 c = texel.rgb*colDiffuse.rgb*col.rgb;
   if(uv.y < -4096. && fract(-uv.y) > .8){                // cast bronze carries its normal as colour (ultrabld)
     c = col.a*mix(vec3(1.,.72,.45),vec3(.76,.86,.72),uv.x/.6);
@@ -143,10 +149,15 @@ out vec4 finalColor;
   vec3 surface = farLight(c, n, 1.-.2*moonFill);
   vec2 span = fwidth(uv);
   if(windowLight.w > 0.02 && abs(n.y) < .6 && max(span.x,span.y) > 0.0){
-    // Facade A has a 58 x 64 pane in each 128 px bay. Constant UVs mark roofs and foliage.
+#ifdef SHELL_ATLAS
+    // The alpha mip contains the actual fraction of uncovered glazing.
+    float panes=texel.a, average=texel.a;
+#else
     span = max(span,vec2(.0001));
     vec2 d = abs(fract(uv)-vec2(.5,.52));
     vec2 pane = 1.0-smoothstep(vec2(.226,.25)-.5*span,vec2(.226,.25)+.5*span,d);
+    float panes=pane.x*pane.y, average=.21;
+#endif
     vec2 cell = floor(uv);
     float seed = fract(sin(dot(cell,vec2(127.1,311.7))+col.r*97.0)*43758.5453);
     float occupied = .68;
@@ -157,7 +168,7 @@ out vec4 finalColor;
     vec3 bulb = vec3(.55,.41,.25)*step(1.-occupied,seed);
 #endif
     float filtered = smoothstep(.3,1.,max(span.x,span.y));
-    vec3 glow = mix(bulb*pane.x*pane.y,vec3(.55,.41,.25)*occupied*.21,filtered);
+    vec3 glow = mix(bulb*panes,vec3(.55,.41,.25)*occupied*average,filtered);
 #ifdef SK242_V2
     glow *= transmission(wp);
 #endif
@@ -168,10 +179,38 @@ out vec4 finalColor;
 
 
 
-def load_shader(ground=False, extended=False):
+def shell_atlas(textures):
+    """Half a tile of wrap padding per edge isolates mip levels through 1 texel."""
+    import pyray as rl
+    from buildinglod import NAMES
+    atlas = np.zeros((2048,2048,4),np.uint8)
+    for m in skyline.SHELL_MATS:
+        img = rl.load_image_from_texture(textures.get(NAMES[m]) or textures["A"])
+        try:
+            rl.image_resize(img,256,256)
+            rl.image_format(img,rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+            tile = np.frombuffer(rl.ffi.buffer(img.data,256*256*4),np.uint8).reshape(256,256,4)
+            x,y = m%4*512,m//4*512
+            # gl3d.build_textures uses cool glass, warm walls and neutral
+            # frames. Infer coverage once, before filtering, including blinds.
+            red,green,blue = tile[:,:,:3].astype(np.int16).transpose(2,0,1)
+            glass = np.minimum(blue-red-12,green-red-5)
+            tile[:,:,3] = 0 if m==2 else np.clip(glass*24,0,255)
+            atlas[y:y+512,x:x+512] = np.pad(tile,((128,128),(128,128),(0,0)),mode="wrap")
+        finally:
+            rl.unload_image(img)
+    image = rl.Image(rl.ffi.from_buffer(atlas),2048,2048,1,rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+    texture = rl.load_texture_from_image(image)
+    rl.gen_texture_mipmaps(texture)
+    rl.set_texture_filter(texture,rl.TEXTURE_FILTER_TRILINEAR)
+    return texture
+
+
+def load_shader(ground=False, extended=False, shells=False):
     """-> (shader, location of fade); ground: for the coarse city model under the far ring."""
     import pyray as rl
-    sh = rl.load_shader_from_memory(GROUND_VS if extended else VS, FS)
+    source = FS.replace("#version 330","#version 330\n#define SHELL_ATLAS",1) if shells else FS
+    sh = rl.load_shader_from_memory(GROUND_VS if extended else VS, source)
     gl3d._sun_register(sh)
     loc = rl.get_shader_location(sh, "fade")
     if ground:
@@ -182,8 +221,12 @@ def load_shader(ground=False, extended=False):
 class FarView:
     def __init__(self, world, tex=None, textures=None):
         self.w = world
-        self.tex = None                          # own mipmapped copy of facade texture A (windows), tinted by the vertex colours
-        if tex is not None:
+        self.tex = None
+        self.shells = False
+        if textures and "A" in textures and any(ch.get("lod") for ch in world.chunks.values()):
+            self.tex = shell_atlas(textures)
+            self.shells = True
+        elif tex is not None:
             try:
                 import pyray as rl
                 img = rl.load_image_from_texture(tex)
@@ -310,8 +353,8 @@ class FarView:
                 ultra_n = len(getattr(self.w, "ultra_roofs", ()))
                 cache_key = (
                     hashlib.sha1(sig).hexdigest(),
-                    startcache.code_key(FarView._mesh, FarView.root_arrays, FarView._buildings, skyline.mesh, skyline.forest, pack, tuple(skyline.WALLS.flat), tuple(skyline.ROOFS.flat)),
-                    TILE,
+                    startcache.code_key(FarView._mesh, FarView.root_arrays, FarView._buildings, skyline.mesh, skyline.shells, skyline.forest, pack, tuple(skyline.WALLS.flat), tuple(skyline.ROOFS.flat)),
+                    TILE, self.shells, skyline.SHELL_MATS,
                     ultra_n,
                     zlib.crc32(np.ascontiguousarray(self.ta)),
                 )
@@ -340,18 +383,30 @@ class FarView:
             if on_counts:
                 on_counts("trees", done, n)
 
-        found = {}
+        found, shells = {}, {}
         size = self.w.chunk
         with cityjobs.workers(min(cityjobs.worker_limit(192), max(len(keys) // 128, total // 32768, 1))) as pool:
             with ThreadPoolExecutor(1) as thread:
                 if has_trees:
                     forest = thread.submit(pack, self.w, self.ta, self.idx[1], TILE, pool, trees_done)
-                jobs = (([(k, self._buildings(self.idx[0][k])) for k in group], gl3d.SUN)
-                        for group in regions.values())
-                for batch in cityjobs.completed(pool, skyline.region, jobs):
-                    found.update(batch)
+                def jobs():
+                    for group in regions.values():
+                        rows = []
+                        for k in group:
+                            ids = self.idx[0][k]
+                            if getattr(self,"shells",False):
+                                shells[k], ids = skyline.shells(self.w,k,ids)
+                            rows.append((k,self._buildings(ids)))
+                        yield rows,gl3d.SUN
+
+                for batch in cityjobs.completed(pool, skyline.region, jobs()):
+                    for k, fallback in batch:
+                        source = shells.pop(k,None)
+                        if source is not None and fallback is not None:
+                            source = tuple(np.concatenate(pair) for pair in zip(source,fallback))
+                        found[k] = source if source is not None else fallback
                     if on_points:
-                        on_points([((x + .5) * size, (y + .5) * size) for (x, y), data in batch if data is not None])
+                        on_points([((x + .5) * size, (y + .5) * size) for (x, y), data in batch if found[x,y] is not None])
                     if on_counts:
                         on_counts("skyline", len(found), len(keys))
                     if progress:
@@ -391,7 +446,7 @@ class FarView:
 
     def _init_shader(self):
         import pyray as rl
-        self.shader, self._fade_loc = load_shader()
+        self.shader, self._fade_loc = load_shader(shells=self.shells)
         self._win_loc = rl.get_shader_location(self.shader, "windowLight")
         self._win_buf = rl.ffi.new("float[4]")
         self._fade_buf = rl.ffi.new("float[4]")

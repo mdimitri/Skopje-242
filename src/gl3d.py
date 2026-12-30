@@ -18,9 +18,13 @@ import actions
 import characterart
 import surfacepack
 import renderer_v2
+from renderer_v2 import geometry
 import startcache
 import weaponart
 import pyray as rl
+import raylib as RL
+import sys
+from frame_native import bind_graphics, install
 
 ffi = rl.ffi
 SUN = np.array([-0.45, 0.80, -0.40])
@@ -57,10 +61,17 @@ def set_texture(model, tex):
     model.materials[0].maps[0].texture = tex
 
 
+def queue_geometry(model, arrays):
+    if geometry.ACTIVE and model is not None:
+        geometry.ACTIVE.register(model,arrays)
+
+
 def free_model(model):
     if model is not None:
         if model.meshCount:
             vao = model.meshes[0].vaoId
+            if geometry.ACTIVE:
+                geometry.ACTIVE.forget(vao)
             SHADOW_PROXY.pop(vao, None)
             owner = CLUSTER_OWNER.pop(vao,None)
             if owner is not None:
@@ -3865,6 +3876,7 @@ def close_lens_textures():
 
 def upload_car(kind, color, arrays):
     model = make_model(*arrays[:3])
+    queue_geometry(model, arrays[:3])
     if model is not None:
         from renderer_v2.motion import TOPOLOGY
         TOPOLOGY[model.meshes[0].vaoId] = ("car", kind, color, len(arrays[0]), 0)
@@ -4696,7 +4708,9 @@ def _boxes_model(boxes, actor=None):
     pos = np.concatenate([p[0] for p in parts]).astype(np.float32)
     col = np.clip(np.concatenate([p[1] for p in parts]), 0, 255).astype(np.uint8)
     col = np.concatenate([col, np.full((len(col), 1), 255, np.uint8)], 1) if col.shape[1] == 3 else col
-    model = make_model(pos, np.zeros((len(pos), 2), np.float32), col)
+    uv = np.zeros((len(pos), 2), np.float32)
+    model = make_model(pos, uv, col)
+    queue_geometry(model, (pos,uv,col))
     if actor is not None:
         from renderer_v2.motion import TOPOLOGY
         TOPOLOGY[model.meshes[0].vaoId] = (actor, len(pos), tuple(tuple(b[-1]) for b in boxes))
@@ -4798,7 +4812,10 @@ def _put(sh, loc, name, kind, vals, count=1):
     if sent.get(name) == vals:
         return
     sent[name] = vals
-    rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", vals), kind, count)
+    if _uniform_driver is not None:
+        _uniform_driver.floats(sh,loc[name],vals,kind,count)
+    else:
+        rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", vals), kind, count)
 
 
 def _lamp_push(sh, loc):
@@ -6586,3 +6603,10 @@ def ground_time(t):
     d = ground_detail()
     if d is not None and d[2] >= 0:
         rl.set_shader_value(d[0], d[2], rl.ffi.new("float *", t % 10000.0), rl.SHADER_UNIFORM_FLOAT)
+
+
+_uniform_driver = bind_graphics(RL)
+if hasattr(_uniform_driver, "floats"):
+    install(sys.modules[__name__])
+else:
+    _uniform_driver = None

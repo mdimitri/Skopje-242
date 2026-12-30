@@ -1,6 +1,6 @@
 {
- "binary": "f74a81c690a0a10da6d2be65939307db5bf0b1d3",
- "pyx": "756440aef869b5e788833768eb0aaee2682d1e41",
+ "binary": "05790aa771253be61a07d388a5b1b2cdc62c1806",
+ "pyx": "f6c31c95538ad2fe0baaa653337a8bcd3c838748",
  "functions": {
   "trafficproc": {
    "_glide": "f35cb9084628836c48cafa0047247b9b3ab44241",
@@ -13,6 +13,30 @@
   "hud": {
    "_mm_traffic": "65e040fb4c1b2c4e533bbbe3d82893cc5c29e4f5"
   },
+  "hud_Hud": {
+   "draw": "971679c9c11a231732fee022361c7907a94a3a5a"
+  },
+  "actors_Sim": {
+   "_traffic_crashes": "0d2f5e7aa1167258a41866ed298ec83814597db7",
+   "update": "3bcacaac5d34c3396ebb5047f25e23acbca740d6",
+   "_parked": "70b6582ab269335a226e77491109825984e27c29"
+  },
+  "actors_Traffic": {
+   "update": "1bacfba42c1584725631d1247b82265d23d0fe86"
+  },
+  "trains": {
+   "at": "f8ef37ec1482011f47d59800bf3a171829252e98"
+  },
+  "pedsmooth": {
+   "_gait": "327749dfea2fc68e2aaec402795aff0a7e6e500c",
+   "smooth": "30ee83b00d539f5078f9a5393bac3d7947c0109e"
+  },
+  "gl3d": {
+   "_wet_push": "6c3d6c77767f3fb73b5fe1d0131507b35f4ce817",
+   "_put": "ade9be4f2c71819df22d6ad9d23c4898c030504b",
+   "_lamp_push": "f7ebe3257afbacd82e0e3b11e3094fed703162f3",
+   "_sun_push": "b9c83d8d0b491949235eecb2698f0de2a4218ebe"
+  },
   "actors": {
    "_build_crowd_grid": "dd3613c6a6a9d7cccd99d9a6a1e289cdfc4b4dfe",
    "_separate": "5f6c55b9a0d4a07b176750a2205c6886732a0b0a",
@@ -21,11 +45,15 @@
    "update": "58548932697bf6b57b0751803c74ac1c3ca51267"
   },
   "world": {
+   "surface": "97421111671987d62b7a0e1c07378a2560841189",
+   "on_island": "731292078c6548c1cd934926816b6e5558b923cb",
    "_between_carriageways": "6783863f2e483b921e963e597977e8ade83edf66",
    "pedestrian_ground": "e59e7965c56e221f68b85188052d062b837a4248",
+   "quay_cut": "60b0ef319e3b95736f6c52cae4383dcde6626a02",
    "th": "dd55d792ff19c6ced9efc2e1008df7e8bdb65389",
    "ground_y": "2a287e0acb9ee475abd4a4c6ae245f3066bff251",
    "_ground_y_uncached": "db02408b5cf692c9d253ec1130c59aeb68259e12",
+   "level": "3f086630d8fa235ae1a5d234caf58364a3c48e8a",
    "_road_surface_height": "8c8449cf3839b269956471b740b1c35639485413"
   },
   "gtchall": {
@@ -33,7 +61,9 @@
    "_in": "d3b3da9a6d43b5a3e5f853b12f68df8349e9b803"
   },
   "maplayers": {
-   "clusters": "91aaac9d869d4ecaa9f863c4ef7c08edc6305292"
+   "minimap": "53dcda67c1e5b3a81d10351dbf22bc638af5677f",
+   "clusters": "91aaac9d869d4ecaa9f863c4ef7c08edc6305292",
+   "live_points": "78ce533ced00729aac512865ca65b266c6e026f1"
   },
   "markets": {
    "stall": "73c0f247d009ed8c945b2d400367b64d1f249f1f",
@@ -59,9 +89,12 @@
    "shadow_actors": "ce7078af64019a93fac70c3684304cc00e5c3b22",
    "_moving_part": "56a9ce0ae9b9eb83acb1b5148c18473b3677f82a",
    "_cached_ped": "3b49f8b7503ce0bc9bfe7ee79846ab3402366c57",
-   "ped_model": "a4346dd987a8c1b007c86dd20a70d90e2a4748fb",
+   "ped_model": "df6e59b0fe6b2cc27e2f95b11133e6e16da47c44",
    "market_tick": "8fb05ca73ef7ea5281838ff66f387f705b52b8c2",
    "_ped_visual": "cf0de80c1d31af76773c477711777e167363e98f",
+   "_collect_models": "3977b8845ffa25c3deba302e0ad62c1d92c63d06",
+   "draw": "f25915e2ddfcdf00c8a64b897f0f28089c7f2bd9",
+   "_visible_meshes": "ca6498d088069cdee1398a92fb21b14a4d1f1baa",
    "_in": "1f47921884b4286d5c65cf28d60626fa99ec4c3c",
    "_actors": "a3dd18a9f4cbe962cf616a333603cae376baa620",
    "_draw_vehicle_models": "eab96fcd3d5fad46737ae84791d67bf3fd71c935",

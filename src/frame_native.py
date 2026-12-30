@@ -76,9 +76,11 @@ def bind_graphics(rl):
 _installed = []                                         # (owner, compiled function, Python function)
 
 
-def install(module, *classes):
+def install(module, *classes, group=None):
     """Put the compiled functions of `module` (methods of `cls`) in place, unless their source changed since the build."""
     key = module.__name__.rpartition(".")[2]
+    if group:
+        key += "_" + group
     if not kernels or key not in kernels.FUNCTIONS:
         return False
     funcs = manifest.get("functions", {}).get(key, {})

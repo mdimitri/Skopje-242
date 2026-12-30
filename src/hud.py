@@ -1385,3 +1385,7 @@ class Hud:
         rl.draw_rectangle(x, y, w, h, rl.Color(30, 30, 36, 220))
         rl.draw_rectangle(x, y, int(w * max(0.0, min(1.0, f))), h, col)
         rl.draw_rectangle_lines(x, y, w, h, rl.Color(200, 200, 200, 160))
+
+
+if _mm_driver:
+    install(sys.modules[__name__], Hud, group="Hud")

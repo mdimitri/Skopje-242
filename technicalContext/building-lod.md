@@ -82,9 +82,21 @@ The latter requires installed and cached assets and compares full mesh,
 capture and streamed geometry with the same camera. Its timings include
 a clear and driver overhead, not a city frame.
 
+## Native geometry and visibility
+
+On Windows with a compatible raylib ABI, `main` attaches a `renderer_v2.geometry.Scene` to the native frame driver after graphics initialization. `SiteTable` packs all skyline building bounds once, then projects visible chunks in one native query. Admission limits and upload priority remain in `SkylineMeshes.select`. Keep `SiteTable.rank`, `project_sites` and the Python `_rank` fallback numerically aligned.
+
+`gl3d.queue_geometry` registers immutable, non-indexed triangle lists with 9,216 to 1,500,000 corners. This includes selected streamed city materials, ordinary skyline meshes, car bodies, pedestrian poses, box props and market counters. Two native worker calls can build concurrently after a mesh draws in distinct frames. Waiting arrays are capped at 96 MiB, outstanding jobs at eight and extra resident table and index data at 256 MiB. `Scene.begin` drains up to one completed mesh each frame. Keep `gl3d.free_model` and in-place vertex updates paired with `forget` before VAO reuse. Only the context thread owns GL resources. Source draws or the earlier static hierarchy remain available during preparation.
+
+The same workers hash the native DLL and complete contiguous input streams for `CookCache`. Each slot stores the source key, a checksum, node bytes and index bytes under `data/cache/v2/geometry`. Three direct-mapped size classes each hold at most 512 MiB of payload. A collision, stale version, invalid checksum or missing cache triggers the identical builder. Oversized results bypass storage. Cache hits still use the same GPU upload queue. Compare meshlet_hits and meshlet_misses on repeat runs with the same world.
+
+`geometry.cpp` uses meshoptimizer 1.3 cluster LOD for reducible geometry. Weld only vertices matching on every stream. Shared group decisions avoid split boundaries. Authored Ultra finishes and unsimplifiable triangle lists preserve source order and use connected-component diameter. V at or below -4097 protects numbered openings. Fractional finishes between -4096 and -4097 are ordinary materials. The view-dependent test uses nearest sphere depth, transform scale, field of view, render height and an estimated 0.35 pixel tolerance. Up to 512 records use native CPU selection. Larger tables use `shaders/geometry.comp`, one 64-lane group at a time, and indexed indirect draws. Both combine contiguous selected runs. This test is a geometric estimate, with no bound on shading differences.
+
+Rebuild `src/renderer_v2/geometry.dll` with `python tools/build_geometry.py` on Windows with ziglang 0.14.1. The script checks out the pinned MIT source under tmp and copies the license with the DLL. Run `tools/test_geometry.py --museum` for the CPU/GPU cut sweep, edge closure, opening codes, skyline equivalence and matched materials. The museum needs the three installed parts and their cache. Track meshlet_draws, meshlet_built, meshlet_resident and meshlet_bytes with `tools/perf_bench.py --routes`. The draw counter reports successful adaptive decisions including fully culled meshes.
+
 ## Other distance paths
 
-Vehicle and pedestrian meshes use projected size with authored tiers.
+Vehicle and pedestrian meshes still use projected size with authored tiers. Previous-pose vertex reprojection, tinted fades, instanced traffic and mutable hero meshes keep their own draws. Shadow passes use their existing caster sets. The grouped distant skyline has its own depth occlusion and cluster kernel. Screen-space HUD elements remain at display resolution.
 `bake.Streamer._tree_want` scales its altitude-aware rings with the building
 camera scale. `grass.draw` scales the CPU cell search and the shader's 3D
 thinning distance together. The overhead map keeps horizontal distance.
@@ -92,6 +104,8 @@ Street furniture, terrain, animated models and the distant forest remain
 separate paths. They do not consume the Ultra triangle clusters.
 
 ## Capture fallback
+
+The always-resident skyline is also the immediate fallback while streamed meshes and captures are pending. With the full texture set `FarView.root_arrays` uses `skyline.shells` to pull the original wall and roof spans from ordinary building records. Match a unique chunk owner by horizontal bounds rounded to centimetres. Unmatched, ambiguous, missing-roof and special records keep the footprint mesh. Keep wall positions, UVs and RGB intact. Vertex alpha 255 minus the material number indexes the four-by-four layout in `farview.shell_atlas`. Tile zero also serves legacy blocks. Repeated borders isolate mip levels through level eight. The shader estimates footprint from unwrapped derivatives. Alpha in the *texture* estimates glazing from the cool glass colors of `gl3d.build_textures` before mip filtering. This approximation excludes roofs. The same geometry supplies the per-chunk and merged city ranges. Both city shading and the reflection probe use `shaders/shell.glsl`. A probe must set weather.y only for packed city textures. Test serial and parallel preparation with `tools/test_cityjobs.py` and the GPU atlas with `tools/test_geometry.py`. Changes to the shell extractor invalidate the startup cache.
 
 Each atlas group contains at most 16 buildings, with 64-pixel face tiles and an
 eight-pixel transparent border for mip filtering. Fit the horizontal and

@@ -310,6 +310,7 @@ cdef class Draw:
     cdef void (*draw_mesh)(Mesh, Material, Matrix) noexcept
     cdef void (*previous)(Shader, int, Matrix) noexcept
     cdef void (*set_value)(Shader,int,void*,int) noexcept
+    cdef void (*set_values)(Shader,int,void*,int,int) noexcept
     cdef void (*buffer)(unsigned int) noexcept
     cdef void (*unbuffer)() noexcept
     cdef void (*attribute)(unsigned int,int,int,cbool,int,int) noexcept
@@ -332,6 +333,10 @@ cdef class Draw:
     cdef int vec4
     cdef int active_buffers
     cdef bint batch_motion
+    cdef object scene
+    cdef cbool (*draw_geometry)(void*,void*,void*,Material*,Matrix*) noexcept
+    cdef void *gl_calls
+    cdef void *pipeline
 
     def __init__(self, rl):
         self.ffi = rl.ffi
@@ -347,6 +352,7 @@ cdef class Draw:
         self.previous = <void (*)(Shader,int,Matrix) noexcept><uintptr_t>entry("SetShaderValueMatrix")
         self.targets = <void (*)(int) noexcept><uintptr_t>entry("rlActiveDrawBuffers")
         self.set_value = <void (*)(Shader,int,void*,int) noexcept><uintptr_t>entry("SetShaderValue")
+        self.set_values = <void (*)(Shader,int,void*,int,int) noexcept><uintptr_t>entry("SetShaderValueV")
         self.buffer = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableVertexBuffer")
         self.unbuffer = <void (*)() noexcept><uintptr_t>entry("rlDisableVertexBuffer")
         self.attribute = <void (*)(unsigned int,int,int,cbool,int,int) noexcept><uintptr_t>entry("rlSetVertexAttribute")
@@ -370,6 +376,43 @@ cdef class Draw:
         self.default_texture = <unsigned int (*)() noexcept><uintptr_t>entry("rlGetTextureIdDefault")
         self.projection = <Matrix (*)() noexcept><uintptr_t>entry("rlGetMatrixProjection")
         self.matrix = <void (*)(int,Matrix) noexcept><uintptr_t>entry("rlSetUniformMatrix")
+
+    def floats(self, shader, int slot, values, int kind, int count):
+        # Raylib numbers its float, vec2, vec3, vec4 uniforms 0..3.
+        cdef float local[256]
+        cdef int n = len(values)
+        cdef int i
+        cdef Shader sh = (<Shader*>self.ptr(shader))[0]
+        if kind < 0 or kind > 3 or count < 0 or count > n//(kind+1):
+            raise ValueError("invalid float uniform")
+        if n <= 256:
+            for i in range(n):
+                local[i] = values[i]
+            self.set_values(sh,slot,local,kind,count)
+        else:
+            data = self.ffi.new("float[]",values)
+            self.set_values(sh,slot,<void*><uintptr_t>self.ffi.cast("uintptr_t",data),kind,count)
+
+    def bind_geometry(self, scene):
+        import ctypes
+        self.scene = scene
+        if scene is not None:
+            self.gl_calls = <void*><uintptr_t>ctypes.addressof(scene.api)
+            self.pipeline = <void*><uintptr_t>ctypes.addressof(scene.pipeline)
+            self.draw_geometry = <cbool (*)(void*,void*,void*,Material*,Matrix*) noexcept><uintptr_t>ctypes.cast(scene.draw,ctypes.c_void_p).value
+
+    cdef bint adaptive(self, mesh, Material* material, Matrix* transform) except -1:
+        if self.scene is None or mesh.vertexCount < 9216:
+            return False
+        vao = mesh.vaoId
+        record = self.scene.addresses.get(vao)
+        if record is None:
+            self.scene.request(vao)
+            return False
+        if self.draw_geometry(self.gl_calls,self.pipeline,<void*><uintptr_t>record,material,transform):
+            self.scene.submissions += 1
+            return True
+        return False
 
     def bind_indirect(self, job):
         import ctypes
@@ -483,10 +526,12 @@ cdef class Draw:
                 if self.active_buffers != 2:
                     self.targets(2)
                     self.active_buffers = 2
-                self.draw_mesh(m[0], mat[0], pose[0])
+                if deform >= 0 or not self.adaptive(mesh,mat,pose):
+                    self.draw_mesh(m[0], mat[0], pose[0])
             else:
                 self.targets(2)
-                self.draw_mesh(m[0], mat[0], pose[0])
+                if deform >= 0 or not self.adaptive(mesh,mat,pose):
+                    self.draw_mesh(m[0], mat[0], pose[0])
                 self.targets(1)
             if deform >= 0:
                 value = 0
@@ -497,7 +542,8 @@ cdef class Draw:
             if self.active_buffers != 1:
                 self.targets(1)
                 self.active_buffers = 1
-            self.draw_mesh(m[0], mat[0], pose[0])
+            if not self.adaptive(mesh,mat,pose):
+                self.draw_mesh(m[0], mat[0], pose[0])
         self.calls += 1
 
     def meshes(self, list models, ident):
@@ -510,7 +556,8 @@ cdef class Draw:
         for model in models:
             m = <Mesh*>self.ptr(model.meshes[0])
             mat = <Material*>self.ptr(model.materials[0])
-            self.draw_mesh(m[0], mat[0], pose)
+            if not self.adaptive(model.meshes[0],mat,&pose):
+                self.draw_mesh(m[0], mat[0], pose)
             self.calls += 1
 
     def mm_disc(self, tuple ring, double x, double y, double radius, double u, double v, double du, double dv):

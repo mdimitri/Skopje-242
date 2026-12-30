@@ -8138,3 +8138,7 @@ class Sim:
                     n_new += 1
             if n_new >= 160:                                  # at most this many new bodies a frame, so a sudden zoom-out doesn't stall
                 break
+
+
+install(sys.modules[__name__], Sim, group="Sim")
+install(sys.modules[__name__], Traffic, group="Traffic")

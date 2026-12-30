@@ -1,0 +1,55 @@
+#version 430
+layout(local_size_x=64) in;
+struct Node {
+    vec4 bounds, group, refined;
+    float groupError, refinedError;
+    uint first, count;
+};
+layout(std430,binding=0) readonly buffer Nodes { Node nodes[]; };
+layout(std430,binding=1) writeonly buffer Commands { uint cmd[]; };
+uniform mat4 vp;
+uniform vec4 limits;  // projected scale, cluster count, pixel tolerance, reserved
+
+// All clusters sharing a boundary make this decision on the same pair of
+// group bounds. Never use an individual meshlet's tighter sphere here.
+bool refine(vec4 sphere, float error, vec4 depthRow) {
+    float depth=dot(depthRow,vec4(sphere.xyz,1.))-sphere.w*length(depthRow.xyz);
+    return error>1e30 || depth<=.01 || error*limits.x > limits.z*depth;
+}
+bool visible(vec4 sphere,mat4 rows) {
+    vec4 pos=vp*vec4(sphere.xyz,1.);
+    float radius=sphere.w+.025;
+    for(int k=0;k<3;++k) {
+        if(pos.w+pos[k]<-radius*length(rows[3].xyz+rows[k].xyz) ||
+           pos.w-pos[k]<-radius*length(rows[3].xyz-rows[k].xyz)) return false;
+    }
+    return true;
+}
+// Adjacent nodes own contiguous index ranges. One lane submits each
+// surviving run in source order without a global append or a readback.
+shared uint sizes[64];
+void main() {
+    uint i=gl_GlobalInvocationID.x, lane=gl_LocalInvocationID.x;
+    bool valid=i<uint(limits.y);
+    Node n;
+    uint count=0u;
+    if(valid) {
+        n=nodes[i];
+        mat4 rows=transpose(vp);
+        if(refine(n.group,n.groupError,rows[3]) &&
+           (n.refinedError<0. || !refine(n.refined,n.refinedError,rows[3])) &&
+           visible(n.bounds,rows)) count=n.count;
+    }
+    sizes[lane]=count;
+    barrier();
+    if(!valid) return;
+    if(lane>0u && sizes[lane-1u]!=0u) count=0u;
+    if(count!=0u) {
+        for(uint j=lane+1u; j<64u && sizes[j]!=0u; ++j) count+=sizes[j];
+    }
+    cmd[5*i]=count;
+    cmd[5*i+1]=1u;
+    cmd[5*i+2]=n.first;
+    cmd[5*i+3]=0u;
+    cmd[5*i+4]=0u;
+}

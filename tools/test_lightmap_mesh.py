@@ -23,18 +23,29 @@ def immediate(light, cam, dark):
     rl.begin_mode_3d(cam)
     rl.rl_disable_backface_culling()
     rl.rl_disable_depth_mask()
+
+    def layer(alpha):
+        rl.rl_set_texture(light.rt.texture.id)
+        rl.rl_begin(rl.RL_QUADS)
+        for i in range(GRID):
+            for j in range(GRID):
+                for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    ix, iz = i + di, j + dj
+                    rl.rl_color4ub(255, 255, 255, int(a[iz, ix]*alpha/255.))
+                    rl.rl_tex_coord2f(float(u[ix]), float(v[iz]))
+                    rl.rl_vertex3f(float(xs[ix]), float(y[iz, ix]), float(zs[iz]))
+        rl.rl_end()
+        rl.rl_set_texture(0)
+
+    # Match the game's three multiplicative passes and weak additive tint
+    # while submitting independent immediate-mode quads as the reference.
+    rl.rl_set_blend_factors_separate(0x0306, 1, 0, 1, 0x8006, 0x8006)
+    rl.begin_blend_mode(rl.BLEND_CUSTOM_SEPARATE)
+    for _ in range(3):
+        layer(255)
+    rl.end_blend_mode()
     rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-    rl.rl_set_texture(light.rt.texture.id)
-    rl.rl_begin(rl.RL_QUADS)
-    for i in range(GRID):
-        for j in range(GRID):
-            for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
-                ix, iz = i + di, j + dj
-                rl.rl_color4ub(255, 255, 255, int(a[iz, ix]))
-                rl.rl_tex_coord2f(float(u[ix]), float(v[iz]))
-                rl.rl_vertex3f(float(xs[ix]), float(y[iz, ix]), float(zs[iz]))
-    rl.rl_end()
-    rl.rl_set_texture(0)
+    layer(40)
     rl.end_blend_mode()
     rl.rl_enable_depth_mask()
     rl.end_mode_3d()
@@ -42,7 +53,7 @@ def immediate(light, cam, dark):
 
 def pixels(target, draw, cam, dark):
     rl.begin_texture_mode(target)
-    rl.clear_background(rl.BLACK)
+    rl.clear_background(rl.Color(42, 48, 52, 255))
     draw(cam, dark)
     rl.end_texture_mode()
     image = rl.load_image_from_texture(target.texture)
@@ -57,7 +68,7 @@ def main():
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(320, 240, "Terrain overlay parity")
     v = rl.Vector3
-    world = SimpleNamespace(hilly=True, th_v=lambda x, z: (2.0 * np.sin(x / 9.0) * np.cos(z / 11.0)).astype(np.float32))
+    world = SimpleNamespace(hilly=True, dgrid={}, th_v=lambda x, z: (2.0 * np.sin(x / 9.0) * np.cos(z / 11.0)).astype(np.float32))
     light = LightMap(world, None)
     target = rl.load_render_texture(320, 240)
     try:

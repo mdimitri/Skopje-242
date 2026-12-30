@@ -206,4 +206,14 @@ def draw(renderer):
             continue
         fade = min(1.,(51-distance)/15)
         tint = rl.WHITE if fade==1. else rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))
+        scene = gl3d.geometry.ACTIVE
+        if scene is not None and fade == 1.:
+            model = models[key]
+            vao = model.meshes[0].vaoId
+            if vao in scene.live:
+                transform = RL.MatrixMultiply(RL.MatrixRotateY(math.radians(angle)),RL.MatrixTranslate(x,y,z))
+                if scene.submit(scene.live[vao],model.materials[0],transform):
+                    continue
+            else:
+                scene.request(vao)
         RL.DrawModelEx(models[key],pos,up,angle,unit,tint)

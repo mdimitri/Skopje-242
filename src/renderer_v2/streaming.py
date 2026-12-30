@@ -149,6 +149,7 @@ class BuildingStream:
                     gl3d.set_texture(model, st.tex.get("glaz") or st.tex["A"])
                     gl3d.apply_building_detail(model, 17)
                     surfacepack.bind(model)
+                    gl3d.queue_geometry(model,data[:3])
                     if data[5] is not None and gl3d.building_detail():
                         st.hierarchy.add(model,data[5])
                     old = st.meshes[key][0][17]

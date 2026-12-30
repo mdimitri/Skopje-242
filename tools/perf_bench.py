@@ -708,6 +708,15 @@ def end_drawing():
                 cur["skyline_ordinary"] = sum(k not in skyline.ultra for k in skyline.queue)
                 cur["skyline_drawn"] = len(skyline.queue)
                 cur["skyline_faces"] = skyline.visible_faces() if skyline.gpu else 0
+    scene = gl3d.geometry.ACTIVE
+    if scene is not None and a.routes:
+        cur["meshlet_draws"] = scene.submissions - state.get("meshlet_draws",0)
+        state["meshlet_draws"] = scene.submissions
+        cur["meshlet_resident"] = len(scene.live)
+        cur["meshlet_built"] = scene.uploaded
+        cur["meshlet_bytes"] = scene.resident_bytes
+        cur["meshlet_hits"] = scene.cache.hits
+        cur["meshlet_misses"] = scene.cache.misses
     if state["t"] is not None:
         cur["frame"] = (t1 - state["t"]) * 1000
         cur["calls"] = calls["draw"]

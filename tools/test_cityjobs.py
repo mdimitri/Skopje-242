@@ -95,6 +95,27 @@ def test_paving_reuse(folder):
     check([])
 
 
+def test_shells():
+    import skyline
+    from types import SimpleNamespace
+    wall = np.array([[0,0,0],[1,0,0],[1,7,0],[0,0,0],[1,7,0],[0,7,1]],np.float32)
+    pos = np.vstack([np.zeros((3,3),np.float32),wall,[[0,7,0],[1,7,0],[0,7,1]]])
+    uv = np.arange(24,dtype=np.float32).reshape(-1,2)
+    color = np.arange(48,dtype=np.uint8).reshape(-1,4)
+    chunk = {"m":{7:(0,12),2:(0,12)},"lod":[(None,None,[(7,3,6),(2,9,3),(18,0,3)])]}
+    world = SimpleNamespace(chunks={(0,0):chunk},buildings=[{"bb":(0,0,1,1)},{"bb":(1,1,3,3)}],
+                            mesh_arrays=lambda *_:(pos,uv,color))
+    (p,u,c),missing = skyline.shells(world,(0,0),[0,1])
+    assert missing == [1]
+    np.testing.assert_array_equal(p,pos[3:])
+    np.testing.assert_array_equal(u,uv[3:])
+    np.testing.assert_array_equal(c[:,:3],color[3:,:3])
+    np.testing.assert_array_equal(c[:,3],[248]*6+[253]*3)
+    # Ambiguous ownership cannot replace either source footprint.
+    world.buildings[1]=world.buildings[0]
+    assert skyline.shells(world,(0,0),[0,1])==(None,[0,1])
+
+
 def test_skyline():
     import farview
     import treegen
@@ -132,5 +153,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test_pages(folder)
         test_paving_reuse(folder)
+    test_shells()
     test_skyline()
     print("Parallel city loading OK")
