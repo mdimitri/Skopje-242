@@ -547,6 +547,7 @@ class Roam:
         x, y, z = p.x*k, p.y*k, p.z*k
         w.x, w.y, w.az, w.z, w.health, w.land_v = x, z, y, 0., 100., 0.
         sim.events[:] = [e for e in sim.events if not e[0].startswith(("walker", "hurt"))]
+        c.guard.run("riverlife", c.afloat.update, sim, dt)
         c.handle_events()
         sim.lights.update(dt)
         c.particles.update(dt)
@@ -637,6 +638,7 @@ class Roam:
         haze = smog.density(hour, min(1., sim.clock.traffic*(.5+.5*cfg.get("pollution", 1.))))*cfg.get("smog_level", 1.) if cfg.get("smog", 1) else 0.
         gl3d.weather_frame(cam.position, wx.wetness, wx.rain, dark, t, r.sun, haze, hour, wx.cloud, cfg.get("haze_k", 1.), cfg.get("haze_g", 1.),
                            cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
+        c.guard.run("river", c.river.update, cam, dt, t, c.afloat.probes)
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
         present.warp = self.vision.warp if self.view == EYES else None
         present.detail = cfg.get("pigeon_res", 1.3) if self.view == EYES else 1.     # from the next frame on
@@ -654,6 +656,8 @@ class Roam:
             c.cockpit.outside_flare(sw, sh, c.cockpit.sun(cam, world, hour, wx, sw, sh, flight=r.heli_view))
             night.footprints = getattr(r, "footprints", ())
             night.draw(cam, rect, 26., sim, dark, t, sw, sh, True, r.frustum)
+            c.guard.run("river flecks", c.river.draw, cam, dark)
+            c.guard.run("river mist", c.afloat.haze, sim, cam, dark, sim.clock.day)
             r.draw_fountains(cam, rect, dark, t)
             if c.particles.p or c.particles.jets:
                 c.particles.draw(cam, dark)

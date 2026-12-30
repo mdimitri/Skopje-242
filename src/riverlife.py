@@ -218,7 +218,7 @@ class RiverLife:
                 f.say_at = self.t + 600.
             if p is not None:
                 sim.ev("shout", text=self.rng.choice(says), x=p.x, y=p.y, who=vehicles.ped_who(p))
-            elif not f.crew and sim.mode == "foot" and d < 18 and sim.walker.health > 0:
+            elif not f.crew and sim.mode == "foot" and d < 18 and sim.walker.health > 0 and not getattr(sim.walker, "hidden", False):
                 sim.ev("shout", text=self.rng.choice(says), x=fx, y=fz, me=True)
             self.talk_at = self.t + 6.
 
