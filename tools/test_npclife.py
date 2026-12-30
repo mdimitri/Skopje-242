@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import actions
 import actors
 import npclife
+import places
 import vehicles
 
 
@@ -102,6 +103,51 @@ class NpcLifeGenerationTests(unittest.TestCase):
                     self.assertFalse(profile["owns_car"])
                     self.assertNotIn(t.domain, ("car_take", "car_check", "night", "money"))
                     self.assertNotIn("smoke", t.actions)
+
+    def test_schedule_destination_order_and_radius(self):
+        pois = [(140., 0., "shop", "east"), (-140., 0., "shop", "west"),
+                (140., 0., "shop", "next"), (0., -520., "food", "limit"),
+                (0., -520.01, "food", "outside"), (1700., 0., "fuel", "remote")]
+        index = npclife.WorldIndex(pois, None, None)
+        groups = index.poi_pools(0., 0., 520., 2)
+        self.assertEqual([r[2] for r in groups["shop"]], ["west", "east"])
+        self.assertEqual([r[2] for r in groups["food"]], ["limit"])
+        self.assertNotIn("fuel", groups)
+        self.assertEqual(index.nearest_poi("fuel", 0., 0.)[2], "remote")
+        self.assertIsNone(index.nearest_poi("absent", 0., 0.))
+        self.assertEqual(index.nearest_poi("shop", 0., 0., max_d=10.)[2], "east")
+        self.assertEqual(index.nearest_poi("shop", 0., 0., max_d=140.)[2], "west")
+
+    def test_shared_schedule_queries_preserve_choices(self):
+        index = self.life.index
+        seen = []
+        index._places.where = lambda x, y: seen.append((x, y)) or "Центар"
+        pools = index.poi_pools
+        radii = []
+        def counted(x, y, radius, k):
+            radii.append(radius)
+            return pools(x, y, radius, k)
+        index.poi_pools = counted
+        first = npclife.build_profile_and_tasks(101, 0, 10., 10., index)
+        self.assertEqual(len(radii), len(set(radii)))
+        self.assertIn(520., radii)
+        self.assertTrue(seen)
+        self.assertEqual(len(seen), len(set(seen)))
+        seen.clear()
+        second = npclife.build_profile_and_tasks(101, 0, 10., 10., index)
+        self.assertEqual(first, second)
+        self.assertFalse(seen)
+
+    def test_neighbourhood_priority(self):
+        square = [(-1000., -1000.), (1000., -1000.), (1000., 1000.), (-1000., 1000.)]
+        records = [(None, "big", 0., 0., "place", square, None),
+                   (None, "small", 0., 0., "place", [(x/10, y/10) for x,y in square], None),
+                   ("node", 0., 0.)]
+        db = places.Places(types.SimpleNamespace(places=records, hx=0, hy=0))
+        self.assertEqual(db.where(0., 0.), "small")
+        self.assertEqual(db.where(120., 0.), "node")
+        self.assertEqual(db.where(510., 0.), "big")
+        self.assertIsNone(db.where(1200., 0.))
 
     def test_different_npcs_have_unique_task_lists(self):
         _, t1 = npclife.build_profile_and_tasks(101, 0, 10.0, 10.0, self.life.index)

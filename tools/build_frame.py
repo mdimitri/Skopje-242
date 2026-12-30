@@ -123,6 +123,10 @@ def compile_methods(module, cls, methods, globals_, helpers=None, *, group=None)
     return result
 
 
+code += compile_methods("places", "Places", {"where": "x y a nx ny d bd"}, "SMALL_AREA",
+                        {"_inside": "x y xi yi xj yj"})
+code += compile_methods("npclife", "WorldIndex",
+                        {"poi_pools": "x y max_d max_d2 dx dy d2", "hood_at": "x y hx hy d bd"}, "")
 code += compile_methods("hud", (), {}, "RL _mm_quad", {
     "_mm_traffic": "cx cy wr ox oy scale x y w h mx my rr bx by qx qy"})
 code += compile_methods("hud", "Hud", {"draw":""},

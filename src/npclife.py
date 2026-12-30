@@ -4,6 +4,7 @@ contextual approaches (explain / directions / help), and talk-to-anyone day-and-
 All per-NPC life state lives in NpcLife.lives (keyed by Ped.pid) so Ped.__dict__ stays lean for trafficproc IPC.
 """
 from dataclasses import dataclass
+import sys
 import math
 import random
 
@@ -12,6 +13,7 @@ import bible_lines
 import convo
 import convo_lines
 import vehicles
+from frame_native import install
 from street_profiles import ROLES
 from street_profiles import STORIES
 from street_profiles import DETAILS
@@ -365,7 +367,8 @@ class WorldIndex:
 
     def __init__(self, pois_list, places_obj, transit_obj):
         self.by_cat = {}          # cat -> [(x, y, name), ...]
-        self.cat_cells = {}       # (cat, cx, cy) -> [(x, y, name), ...]
+        self.poi_cells = {}       # (cx, cy) -> [(category, record), ...]
+        self.poi_hoods = {}       # immutable named destinations only, never actor positions
         self.benches = []         # [(x, y, name), ...]
         self.bench_cells = {}
         self.stops = []           # [(idx, x, y, name), ...]
@@ -385,7 +388,7 @@ class WorldIndex:
             elif name:
                 rec = (x, y, name)
                 self.by_cat.setdefault(cat, []).append(rec)
-                self.cat_cells.setdefault((cat, cell[0], cell[1]), []).append(rec)
+                self.poi_cells.setdefault(cell, []).append((cat, rec))
 
         stops = getattr(transit_obj, "stops", None) or ()
         for idx, st in enumerate(stops):
@@ -414,25 +417,38 @@ class WorldIndex:
                 best, bd = nm, d
         return best
 
-    def nearest_poi(self, cat, x, y, max_d=420.0, rng=None, top_k=6):
+    def poi_pools(self, x, y, max_d, top_k, category=None):
+        """One ordered cell walk for an entire schedule. Equal distances keep map order within each cell."""
         cx, cy = int(x // self.CELL), int(y // self.CELL)
         rad = max(1, int(math.ceil(max_d / self.CELL)))
         max_d2 = max_d * max_d
-        cand = []
+        groups = {}
         for ix in range(cx - rad, cx + rad + 1):
             for iy in range(cy - rad, cy + rad + 1):
-                for rec in self.cat_cells.get((cat, ix, iy), ()):
-                    d2 = (rec[0] - x) ** 2 + (rec[1] - y) ** 2
+                for cat, rec in self.poi_cells.get((ix, iy), ()):
+                    if category is not None and cat != category:
+                        continue
+                    dx, dy = rec[0] - x, rec[1] - y
+                    d2 = dx ** 2 + dy ** 2
                     if d2 <= max_d2:
-                        cand.append((d2, rec))
-        if not cand:
-            pool = self.by_cat.get(cat)
-            if not pool:
-                return None
-            return rng.choice(pool) if rng is not None else pool[0]
-        cand.sort(key=lambda t: t[0])
-        pick_pool = [r for _, r in cand[:top_k]]
-        return rng.choice(pick_pool) if rng is not None else pick_pool[0]
+                        groups.setdefault(cat, []).append((d2, rec))
+        pools = {}
+        for cat, cand in groups.items():
+            cand.sort(key=lambda t: t[0])
+            pools[cat] = [r for _, r in cand[:top_k]]
+        return pools
+
+    def nearest_poi(self, cat, x, y, max_d=420.0, rng=None, top_k=6):
+        pool = self.poi_pools(x, y, max_d, top_k, cat).get(cat, self.by_cat.get(cat))
+        if not pool:
+            return None
+        return rng.choice(pool) if rng is not None else pool[0]
+
+    def poi_hood(self, x, y):
+        key = (x, y)
+        if key not in self.poi_hoods:
+            self.poi_hoods[key] = self.hood_at(x, y)
+        return self.poi_hoods[key]
 
     def nearest_bench(self, x, y, max_d=240.0, rng=None):
         cx, cy = int(x // self.CELL), int(y // self.CELL)
@@ -463,6 +479,9 @@ class WorldIndex:
                     if d2 < bd:
                         best, bd = rec, d2
         return best
+
+
+install(sys.modules[__name__], WorldIndex)
 
 
 # -------------------------------------------------------------------------------------- per-NPC procedural 100+ task generator
@@ -499,6 +518,7 @@ def build_profile_and_tasks(pid, arch, x, y, index):
     mods = _KID_MODIFIERS if role == "kid" else _MODIFIERS
     tasks = []
     used_summaries = set()
+    pools = {}
 
     def _make_task(dom, intent, pass_idx):
         verb, detail, clips, hours, outdoor, help_kind, _ = intent
@@ -533,10 +553,14 @@ def build_profile_and_tasks(pid, arch, x, y, index):
             tname = f"улица во {h[0]}"
             place_phrase = f"низ {h[0]}"
         else:
-            poi_rec = index.nearest_poi(cat, x, y, max_d=520.0 if pass_idx == 0 else 1800.0, rng=rng, top_k=10)
-            if poi_rec is not None:
-                tx, ty, tname = poi_rec[0], poi_rec[1], poi_rec[2]
-                hood_nm = index.hood_at(tx, ty)
+            radius = 520.0 if pass_idx == 0 else 1800.0
+            if radius not in pools:
+                pools[radius] = index.poi_pools(x, y, radius, 10)
+            # Draw separately for every intent, including the original citywide fallback.
+            choices = pools[radius].get(cat, index.by_cat.get(cat))
+            if choices:
+                tx, ty, tname = rng.choice(choices)
+                hood_nm = index.poi_hood(tx, ty)
                 place_phrase = f"кај „{tname}“ ({hood_nm})"
             else:
                 h = rng.choice(hoods)

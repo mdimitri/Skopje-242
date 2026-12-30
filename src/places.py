@@ -4,7 +4,9 @@ from texts import TXT
 import math
 import time
 import random
+import sys
 
+from frame_native import install
 from geo import project
 
 # name, lat, lon, cynical one-liner
@@ -141,3 +143,6 @@ class Places:
                 self.shown[name] = now
                 return name + (TXT("places.0034") if self.approx else ""), self.line_for(name)
         return None
+
+
+install(sys.modules[__name__], Places)

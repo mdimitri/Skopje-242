@@ -1,5 +1,5 @@
 {
- "binary": "57335d896026461d3639683d07239c6b0beba1ab",
+ "binary": "33f22f20b8e2c9154fbf9d14d7000ffaa173b605",
  "pyx": "f6c31c95538ad2fe0baaa653337a8bcd3c838748",
  "functions": {
   "trafficproc": {
@@ -9,6 +9,14 @@
    "_reckon": "b71ff160a59d79dcdeaf6c7c9285026e453206db",
    "peds_post": "ef85a36bb1e6dbc3f8dd8663765d927854e0041b",
    "step": "89011c29caf68ed2a1f6bebab9c50ceeea28d5fa"
+  },
+  "places": {
+   "where": "b69cc6be997edef67faf0eb73c3078abdd068035",
+   "_inside": "a2b2ca7eef23d7ce487dd91a5a813387d461eb91"
+  },
+  "npclife": {
+   "hood_at": "b9e9cc560049c25cbf6a637bbc3c3ebc24843d09",
+   "poi_pools": "8bf5fbbaaa7c9ffa4dfef8ce2edd2ef32387a616"
   },
   "hud": {
    "_mm_traffic": "65e040fb4c1b2c4e533bbbe3d82893cc5c29e4f5"

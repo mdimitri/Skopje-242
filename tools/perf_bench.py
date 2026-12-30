@@ -548,6 +548,27 @@ def run(self, nm, fn, *x, **kw):
 
 if not a.lean:
     M.Guard.run = run
+    orig_part = M.Guard.part
+
+    def part(self, name, fn, *args, **kw):
+        # The renderer uses Guard.part directly for vegetation, markets, litter etc.
+        # Guard.run already records its own top-level span.
+        if not span_path or span_path[-1] == name:
+            return orig_part(self, name, fn, *args, **kw)
+        with span(name):
+            return orig_part(self, name, fn, *args, **kw)
+
+    M.Guard.part = part
+
+    from render import Renderer
+    _shadow_actors = Renderer.shadow_actors
+
+    def shadow_actors(*args, **kw):
+        # Time iteration, not creation of the generator.
+        with span("render.shadow_actors"):
+            yield from _shadow_actors(*args, **kw)
+
+    Renderer.shadow_actors = shadow_actors
 
 
 # Measure individual uploads, since the renderer checks its budget between models.
@@ -611,6 +632,9 @@ for module, cls, methods in (
     ("farview", "FarView", "prepare draw windows"),
     ("present", "Present", "activate begin ui_layer end"),
     ("renderer_v2.reflections", "Reflections", "prepare capture"),
+    ("renderer_v2.skyline_meshes", "SkylineMeshes", "draw_all"),
+    ("renderer_v2.shadows", "ActorRanges", "prepare"),
+    ("renderer_v2.shadows", "Atlas", "actors headlights local"),
     ("selfie", "Selfie", "sky haze overlay chase"),
     ("poi", "Pois", "draw"),
     ("fx", "Particles", "draw update"),
@@ -620,6 +644,7 @@ for module, cls, methods in (
     ("sunshadow", "SunShadow", "update _draw_depth _step_job"),
     ("actors", "Traffic", "update"),
     ("actors", "Peds", "update"),
+    ("npclife", "NpcLife", "update"),
     ("actors", "Sim", "_dispatch _parked _traffic_crashes _swing_tick"),
     ("actors", "Walker", "update"),
     ("trafficproc", "TrafficProc", "step"),
