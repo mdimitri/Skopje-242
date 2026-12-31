@@ -8,7 +8,7 @@ from collections import Counter
 
 ROOT=Path(__file__).resolve().parents[3]
 sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
-from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words
+from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words, pickups, perform, STORIES, STYLE
 
 
 def answer(b,good=True):
@@ -27,18 +27,34 @@ def rules():
     assert len(HOOKS)==len(TRACKS)==5*len(CREWS)
     assert all(len(s)==2 for s in HOOKS)
     assert all(len(s)==9 for s in CREWS)
+    for h in range(len(CREWS)):
+        local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
+        for d in range(3):
+            variants=[perform(pair,row) for row in local for pair in pickups(h,d)]
+            assert all(len(set(column))>=20*20 for column in zip(*variants))
+            for call,best,near in variants:
+                assert words(best)!=words(near)
+                assert sum((Counter(words(best))|Counter(words(near))).values())<=2*len(words(best))
+            for mode in range(4):
+                b=Battle(h,d,mode,random.Random(42))
+                for j in range(b.rounds):
+                    assert b.choose(answer(b),0)['quality']==2
+                    if j+1<b.rounds:
+                        b.next()
+                assert sum(len(row['call'].splitlines()) for row in b.log)==16
+                assert b.score>=b.target
     for i,row in enumerate(TRACKS):
         assert len(row)==13 and len(set(row))==13
         for mode in range(4):
             for d in range(3):
                 for seed in range(4):
                     b=Battle(i//5,d,mode,random.Random(seed),first=i)
-                    assert len(set(b.deck))==12
+                    assert len(set(b.deck))==2 and len(b.script)==16
                     if mode!=2:
                         assert len(set(b.options))==len(b.options)==(4 if mode<2 else 12+2*d)
                     else:
                         assert len(b.options)==round((2+.5*d)*len(words(b.best))), (b.best,b.close,len(b.options))
-                        assert len(b.options)<=30
+                        assert len(b.options)<=42
                         assert Counter(words(b.best))<=Counter(b.options)
                     assert b.choose(answer(b),0)['points']==120
                     assert b.choose(0,0) is None
@@ -49,6 +65,8 @@ def rules():
                     b.next()
                     result=b.choose(answer(b),b.limit-.01)
                     assert result['comeback'] and result['points']==80
+                    if b.rounds==4:
+                        continue
                     b.next()
                     if mode<2:
                         for s in b.options:
@@ -86,11 +104,13 @@ def clocks():
     g=Game.__new__(Game)
     g.motion=g.focus_mix=g.beat=0.
     g.state='answer'
-    g.mode=2
-    for i in range(100):
-        g.beat+=.05
-        g.advance_scene(.05)
-    assert abs(g.motion-5/3)<1e-6
+    for mode in range(4):
+        g.mode=mode
+        g.motion=g.beat=0.
+        for i in range(100):
+            g.beat+=.05
+            g.advance_scene(.05)
+        assert abs(g.motion-5/10)<1e-6
     g.state='reply'
     for i in range(60):
         g.beat+=.05
@@ -124,6 +144,10 @@ def render():
                 r.take_screenshot('tmp/rap-'+name+'.png')
             r.end_drawing()
 
+        assert len(STYLE)==40
+        assert all(len(game.audio.data[f'beat{i}'])==480000 for i in range(36))
+        assert all(len(game.audio.data[f'box{i}'])==240000 for i in range(10))
+        assert all(game.audio.data[f'cut{i}'].any() for i in range(11))
         frame('approach')
         game.state='watch'
         for tick in (8,21,34,47,274,310,356):
@@ -131,6 +155,11 @@ def render():
             game.stage.angle=.36
             game.stage.distance=4.4
             frame('trail'+str(tick))
+        game.stage.phrase=0
+        game.stage.stunt=2
+        for tick in (5,7,9):
+            game.motion=game.beat=tick
+            frame('spin'+str(tick))
         game.stage.angle=game.motion=game.beat=0.
         game.stage.distance=5.45
         game.state='walk'
@@ -139,13 +168,23 @@ def render():
         for state in ('watch','setup','songs'):
             game.act(('state',state))
             frame(state)
+        from types import SimpleNamespace
+        game.state='setup'
+        for i in range(22):
+            r.begin_drawing()
+            game.draw(SimpleNamespace(x=490,y=489,click=False))
+            if i==21:
+                r.rl_draw_render_batch_active()
+                r.take_screenshot('tmp/rap-hover.png')
+            r.end_drawing()
+        assert game.rival==0 and game.stage.spot>.95
         for i in range(len(CREWS)):
             game.hood=i
             game.rival=i%3
             game.mode=i%4
             game.stage.night=i%2==1
             game.start()
-            for j in range(6):
+            for j in range(game.b.rounds):
                 game.tick(8)
                 assert game.state=='answer'
                 frame('play'+str(i) if j==0 else None)
@@ -156,6 +195,7 @@ def render():
                 assert game.state=='reply'
                 if j==1:
                     assert game.last['comeback']
+                    game.age=.42
                     frame('recovery'+str(i) if i<4 else None)
                 game.tick(11)
             assert game.state=='result'
@@ -168,9 +208,15 @@ def render():
         game.audio.mute=True
         assert len(game.tapes)==13
         game.act(('replay',0))
-        for _ in range(6):
+        for _ in game.tapes[game.pick]['log']:
             frame()
             game.tick(5)
+            game.tick(5)
+        assert game.state=='shelf'
+        old=dict(game.tapes[0],log=game.tapes[0]['log'][:6])
+        game.tapes.append(old)
+        game.act(('replay',len(game.tapes)-1))
+        for _ in range(12):
             game.tick(5)
         assert game.state=='shelf'
         game.act(('state','watch'))

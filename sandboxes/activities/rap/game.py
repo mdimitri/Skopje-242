@@ -12,7 +12,7 @@ if __name__=='__main__':
     sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
 import pyray as r
 import font
-from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words
+from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words, WIDTH, target
 from sandboxes.activities.rap.stage import Stage
 from sandboxes.activities.rap.mix import Mix, speaker
 
@@ -44,8 +44,8 @@ def tile_rows(options):
     rows=[[]]
     used=0
     for i,word in enumerate(options):
-        width=max(51,font.measure_text(word,18,True)+24)
-        if used+width>1032:
+        width=max(51,font.measure_text(word,21,True)+24)
+        if used+width>1198:
             rows.append([])
             used=0
         rows[-1].append((i,width))
@@ -98,6 +98,7 @@ class Game:
 
     def commit(self,index=0):
         self.last=self.b.choose(index,self.elapsed)
+        self.audio.ui('release')
         self.state='reply'
         self.age=0
         self.audio.cue(random.choice(('wow','woo','crowd')) if self.last['quality']==2
@@ -110,7 +111,7 @@ class Game:
         self.audio.cue('crowd' if won else 'fist')
         self.tapes.append(dict(hood=self.hood,rival=self.rival,mode=self.mode,style=self.audio.style,
                                score=self.b.score,won=won,log=self.b.log,
-                               tracks=self.b.deck[:12 if self.mode==3 else 6]))
+                               tracks=self.b.deck))
         try:
             self.path.parent.mkdir(parents=True,exist_ok=True)
             tmp=self.path.with_suffix('.new')
@@ -155,7 +156,7 @@ class Game:
             s.auto=True
             s.distance,s.angle=5.45,0
         if key(r.KEY_B):
-            self.audio.style=(self.audio.style+1)%4
+            self.audio.style=(self.audio.style+1)%len(STYLE)
         s.distance=max(2.6,min(7,s.distance-r.get_mouse_wheel_move()*.35))
         turn=r.is_key_down(r.KEY_RIGHT)-r.is_key_down(r.KEY_LEFT)
         if turn:
@@ -185,6 +186,7 @@ class Game:
         else:
             self.audio.gain=.79
         if state=='call' and not self.audio.busy and self.age>= (4,6,4,8)[self.mode]:
+            self.audio.ui('brake')
             self.state='answer'
             self.elapsed=0
         elif state=='answer' and not self.debug:
@@ -192,7 +194,7 @@ class Game:
             if self.elapsed>=self.b.limit:
                 self.commit()
         elif state=='reply' and not self.audio.busy and self.age>=(4,6,4,10)[self.mode]:
-            if len(self.b.log)==6:
+            if len(self.b.log)==self.b.rounds:
                 self.finish()
             else:
                 self.positions.clear()
@@ -206,17 +208,17 @@ class Game:
             self.age=0
             if not self.replay_answer:
                 self.cursor+=1
-                if self.cursor==6:
+                if self.cursor==len(self.tapes[self.pick]['log']):
                     self.state='shelf'
                     self.cursor=self.pick
 
         self.advance_scene(max(0,self.beat-previous))
 
     def advance_scene(self,delta):
-        focused=self.state=='answer' and self.mode>=2
+        focused=self.state=='answer'
         self.focus_mix=max(0.,min(1.,self.focus_mix+delta*(2 if focused else -2)))
         if focused:
-            self.motion+=delta/3
+            self.motion+=delta/10
         else:
             # Keep the dance continuous. Repay only the fractional beat, never
             # fast-forward through the whole choreography after a long answer.
@@ -239,6 +241,8 @@ class Game:
 
     def act(self,action):
         tag,arg=action
+        if tag not in ('tile','undo','commit'):
+            self.audio.ui('menu')
         if tag=='state':
             self.state=arg
             self.age=0
@@ -246,7 +250,7 @@ class Game:
         elif tag=='hood':
             self.hood=(self.hood+arg)%len(CREWS)
             self.first=None
-            self.audio.style=self.hood%4
+            self.audio.style=(self.hood*3)%len(STYLE)
         elif tag=='rival':
             self.rival=arg
             self.audio.bpm=TEMPO[arg]
@@ -270,10 +274,13 @@ class Game:
             self.state='replay'
             self.cursor=self.age=0
         elif tag=='tile':
+            before=len(self.b.used)
             self.b.toggle(arg)
-            self.audio.cue('fist')
+            if before!=len(self.b.used):
+                self.audio.ui('undo' if before>len(self.b.used) else 'pick')
         elif tag=='undo' and self.b.used:
             self.b.used.pop()
+            self.audio.ui('undo')
         elif tag=='commit':
             self.commit(arg)
 
@@ -285,6 +292,11 @@ class Game:
         ambient=state in ('walk','watch')
         turn=self.bar//4
         rival=turn%3 if ambient else self.rival
+        mx,my=self.mouse
+        preview=next((i for i in range(3) if state=='setup' and 474<=my<514
+                      and 38+405*i<=mx<431+405*i),None)
+        if preview is not None:
+            rival=preview
         player=(self.x,self.z,self.moving) if state=='walk' else (-.94,0,False)
         if state=='watch':
             player=(-2.1,1.3,False)
@@ -294,12 +306,31 @@ class Game:
         self.stage.focus+=.14*(max(focus,1.35-.24*self.stage.distance)-self.stage.focus)
         self.stage.draw(self.hood,self.beat,player,rival,8 if speaking else rival,energy,
                         state=='result' and .6<self.age<2,ambient,turn,
-                        self.beat-self.bar_start if self.bar%4==0 else 4,self.audio.level,self.motion,self.focus_mix)
+                        self.beat-self.bar_start if self.bar%4==0 else 4,self.audio.level,self.motion,self.focus_mix,preview is not None)
+        if preview is not None and not self.pause:
+            x=max(100,min(1180,int(self.stage.mark.x)))
+            y=max(159,min(344,int(self.stage.mark.y)))
+            for side in (-1,1):
+                edge=x+side*83
+                box(edge,y-48,4,96,GOLD)
+                for dy in (-48,44):
+                    box(min(edge,edge-15*side),y+dy,19,4,GOLD)
+            box(x-81,y-78,166,28,INK)
+            label(self.name(rival),x-71,y-75,17,GOLD,145,True)
         if self.focus_mix:
             shade=(14,9,38,round(138*self.focus_mix))
             r.draw_rectangle_gradient_h(0,0,350,720,shade,r.BLANK)
             r.draw_rectangle_gradient_h(930,0,350,720,r.BLANK,shade)
             r.draw_rectangle_gradient_v(0,230,1280,380,r.BLANK,shade)
+            for i in range(46):
+                phase=self.motion*.61+i*2.39
+                x=(i*181+27*math.sin(phase))%1280
+                y=81+(i*113-self.motion*(23+i%8))%560
+                alpha=round((136+72*math.sin(phase))*self.focus_mix)
+                r.draw_circle(int(x),int(y),1.25+i%3,(*NEON[i%4][:3],alpha))
+            if state=='answer':
+                box(1059,85,202,34,INK)
+                label('ФОКУС   1/10',1074,89,22,NEON[0],176,True)
         box(18,16,1244,59,INK)
         box(18,16,7,59,LIME)
         label('МЕЃУ БЛОКОВИ',38,24,33,LIME,252,'cond')
@@ -397,10 +428,10 @@ class Game:
                   (self.hood,self.rival,self.mode)),default=0)
         label(('Еден стих од четири','Една строфа од четири','Од зборови до еден стих',
                'Избери четири стиха по ред')[self.mode]+
-              f'     /     Цел  {(300,410,510)[self.rival]}     /     Рекорд  {best}',39,598,19,PAPER)
+              f'     /     Цел  {target(self.mode,self.rival)}     /     Рекорд  {best}',39,598,19,PAPER)
         self.button(38,634,686,46,'F   Тема  /  '+('Маалски микс' if self.first is None else TRACKS[self.first][0]),
                     ('state','songs'),r.KEY_F)
-        self.button(738,634,500,46,'ENTER    Почни  •  6 рунди',('go',0),r.KEY_ENTER,True)
+        self.button(738,634,500,46,f'ENTER    Почни  •  {16//WIDTH[self.mode]} рунди',('go',0),r.KEY_ENTER,True)
 
     def songs(self):
         box(18,108,1244,607,INK)
@@ -423,12 +454,12 @@ class Game:
                      'ТИ   '+prev['reply'].splitlines()[-1]]
         context=(context+calls[:active])[-2:]
         for j,line in enumerate(reversed(context)):
-            box(46,y-69-22*j,734,22,(14,12,24,179))
-            label(line,60,y-68-22*j,16,GREY,706)
-        r.draw_rectangle_rounded((46,y-47,868,41),.28,6,INK)
+            box(46,y-73-25*j,1080,25,(14,12,24,179))
+            label(line,60,y-73-25*j,20,GREY,1050)
+        r.draw_rectangle_rounded((46,y-47,1188,44),.28,6,INK)
         box(46,y-43,4,33,GOLD)
         label(self.name(self.rival),60,y-38,17,GOLD,148,True)
-        label(calls[active],222,y-42,23,PAPER,678,True)
+        label(calls[active],222,y-42,27,PAPER,995,True)
 
     def bubbles(self,slots):
         # Keep each physical tile's identity, including repeated words.
@@ -455,8 +486,9 @@ class Game:
             r.draw_rectangle_rounded((left,top+3,width,h-3),.75,8,rim)
             r.draw_rectangle_rounded((left+1,top+1,width-2,h-4),.75,8,tint)
             word=self.b.options[i]
-            offset=max(9,(width-font.measure_text(word,size,True))/2)
-            label(word,left+offset,top+(h-size-5)/2,size,INK if hover or selected else accent,width-18,True)
+            face='cond' if self.mode==3 and font.measure_text(word,18,True)>width-15 else True
+            offset=max(7,(width-font.measure_text(word,size,face))/2)
+            label(word,left+offset,top+(h-size-5)/2,size,INK if hover or selected else accent,width-14,face)
             if hover and self.click:
                 self.action=('tile',i)
 
@@ -465,35 +497,37 @@ class Game:
         rows=tile_rows(b.options)
         y=702-106-39*len(rows)
         self.lyrics(y)
-        r.draw_rectangle_rounded((100,y,1080,702-y),.13,8,INK)
+        r.draw_rectangle_rounded((18,y,1244,710-y),.13,8,INK)
         color=PINK if remaining<.25 else LIME
-        box(124,y,1032,4,CARD)
-        box(124,y,1032*remaining,4,color)
-        label(f'{len(b.log)+1}/6   ТВОЈ РЕД',124,y+12,17,GOLD,188,True)
-        label(b.title,326,y+10,21,PAPER,408,True)
-        label('ФОКУС   1/3',765,y+12,16,LIME,172,True)
-        label(f'{clock}    {b.score} / {b.target}',980,y+12,17,color,176,True)
+        box(38,y,1204,4,CARD)
+        box(38,y,1204*remaining,4,color)
+        label(f'{len(b.log)+1}/{b.rounds}   ТВОЈ РЕД',40,y+9,21,GOLD,188,True)
+        label(b.title,253,y+8,23,PAPER,490,True)
+        label(f'{len(b.used)} / {len(words(b.best))}',784,y+9,21,LIME,152,True)
+        label(f'{clock}    {b.score} / {b.target}',960,y+9,21,color,265,True)
         built=b.used
         slots={}
-        widths=[font.measure_text(b.options[i],17,True)+24 for i in built]
-        scale=min(1,730/max(1,sum(widths)))
-        x=126
+        widths=[font.measure_text(b.options[i],21,True)+22 for i in built]
+        scale=min(1,889/max(1,sum(widths)))
+        x=40
         for i,w in zip(built,widths):
-            slots[i]=(x,y+43,w*scale-3,32,17)
+            slots[i]=(x,y+43,w*scale-3,34,21)
             x+=w*scale
         if not built:
             label('Сложи го твојот стих…',134,y+47,20,GREY,718,True)
-        self.button(877,y+41,103,36,'Врати',('undo',0),r.KEY_BACKSPACE,size=16)
+        self.button(940,y+41,103,36,'Врати',('undo',0),r.KEY_BACKSPACE,size=16)
         if built:
-            self.button(988,y+41,168,36,'ENTER   Кажи!',('commit',0),r.KEY_ENTER,True,16)
+            self.button(1051,y+41,185,36,'ENTER   Кажи!',('commit',0),r.KEY_ENTER,True,16)
         else:
-            label('ENTER   Кажи!',1000,y+49,16,GREY,145,True)
+            label('ENTER   Кажи!',1063,y+49,16,GREY,145,True)
         for j,row in enumerate(rows):
-            x=640-(sum(w+7 for _,w in row)-7)//2
+            extra=min(42,(1200-sum(w+7 for _,w in row))/len(row))
+            x=640-(sum(w+7+extra for _,w in row)-7)//2
             top=y+86+39*j
             for i,w in row:
+                w+=extra
                 if i not in slots:
-                    slots[i]=(x,top,w,32,18)
+                    slots[i]=(x,top,w,34,21)
                 else:
                     r.draw_rectangle_rounded((x,top,w,30),.75,6,CARD)
                 x+=w+7
@@ -506,7 +540,7 @@ class Game:
                 hint='Врати збор. Провери го редот.'
             else:
                 hint='Следно   '+good[len(picked)] if len(picked)<len(good) else 'Кажи го!'
-        label(hint,124,676,16,GREY,980)
+        label(hint,40,676,19,GREY,1190)
 
     def question(self):
         b=self.b
@@ -519,45 +553,45 @@ class Game:
             self.word_bank(remaining,clock)
             return
         if not ready:
-            y=605-27*len(b.call.split('\n'))
+            y=616-31*len(b.call.split('\n'))
         else:
-            y=(549,483,0,419 if len(b.options)==12 else 389 if len(b.options)==14 else 359)[self.mode]
+            y=(468,398,0,510-33*(len(b.options)//2))[self.mode]
             self.lyrics(y)
         r.draw_rectangle_rounded((28,y,1224,702-y),.1,6,INK)
         box(44,y,1192*remaining,4,color)
-        label(f'{len(b.log)+1} / 6    {self.name(self.rival)}   •   {b.title}',46,y+10,18,GOLD,875,True)
+        label(f'{len(b.log)+1} / {b.rounds}    {self.name(self.rival)}   •   {b.title}',46,y+10,18,GOLD,875,True)
         label((f'ТИ   {clock}' if ready else 'Слушај…')+f'      {b.score} / {b.target}',985,y+10,18,color,247,True)
         if not ready:
-            label(b.call,46,y+41,23,PAPER,1180,True)
+            label(b.call,46,y+39,26,PAPER,1180,True)
             label(MODES[self.mode]+'   /   '+('Погоди ја поентата и римата.' if self.mode<2 else
                   'Кликни по ред. Повторен клик го враќа изборот.'),46,665,18,LIME)
             return
         if self.mode<2:
-            if self.mode==1:
-                label('Избери два стиха што враќаат на двата удара.',46,y+36,17,GREY)
-            h=58 if self.mode==0 else 72
             for i,title in enumerate(b.options):
-                x,v=46+i%2*599,694-(2-i//2)*h
-                self.button(x,v,590,h-7,str(i+1)+'   '+title,('commit',i),49+i,size=19)
+                if self.mode==0:
+                    x,v,w,h=44,y+36+i*49,1192,44
+                else:
+                    x,v,w,h=44,y+36+i*67,1192,62
+                self.button(x,v,w,h,str(i+1)+'   '+title,('commit',i),49+i,size=26)
             return
         slots={}
         for i,line in enumerate(b.call.splitlines()):
-            label(str(i+1)+'   '+line,46,y+33+i*22,16,GOLD if i==len(b.used) else GREY,573,True)
+            label(str(i+1)+'   '+line,40,y+35+i*28,21,GOLD if i==len(b.used) else GREY,590,True)
             if i<len(b.used):
-                slots[b.used[i]]=(642,y+31+i*22,584,22,16)
+                slots[b.used[i]]=(641,y+34+i*28,598,27,21)
             else:
-                box(650,y+49+i*22,569,1,CARD)
+                box(650,y+57+i*28,580,1,CARD)
         for i,line in enumerate(b.options):
-            x,top=46+399*(i%3),y+122+30*(i//3)
+            x,top=39+603*(i%2),y+150+33*(i//2)
             if i not in slots:
-                slots[i]=(x,top,392,28,16)
+                slots[i]=(x,top,596,31,23)
             else:
-                r.draw_rectangle_rounded((x,top,392,26),.65,6,CARD)
+                r.draw_rectangle_rounded((x,top,596,29),.65,6,CARD)
         self.bubbles(slots)
         self.button(46,662,216,32,'BACKSPACE   Врати',('undo',0),r.KEY_BACKSPACE,size=16)
         if len(b.used)==4:
             self.button(1026,662,208,32,'ENTER    Кажи го!',('commit',0),r.KEY_ENTER,True,16)
-        instruction=f'ФОКУС   1/3      {len(b.used)} од 4    G   Помош'
+        instruction=f'{len(b.used)} од 4    G   Помош'
         if self.hint and len(b.used)<4:
             instruction='Барај крај на  „'+words(b.best.split('\n')[len(b.used)])[-1]+'“'
         label(instruction,290,668,17,GREY,715)
@@ -569,18 +603,62 @@ class Game:
         verdict=('Нема врска со темата','Блиску си','Право во мета!','Ти избега битот')[q]
         if row['comeback']:
             verdict='Се врати побрзо од петка!'
-        box(18,462,1244,240,INK)
-        label(('СНИМКА   /   ' if replay else '')+row['title']+'    •    '+verdict+f"   +{row['points']}",
-              38,476,24,LIME if q==2 else GOLD,1192,True)
-        label('ТИ',38,524,17,GREY,540,True)
-        label(row['reply'],38,552,21,PAPER,576,True)
+        color=(PINK,GOLD,LIME,PINK)[q]
+        speed=row.get('speed',0)
+        if q==2 and speed>.75 and not row['comeback']:
+            verdict='Брз ко муња!'
+        progress=min(1.,self.age/1.35)
+        fade=(1-progress)**2
+        shake=0 if not self.stage.auto or q>0 else 10*math.sin(29*progress)*fade
+        top=483 if self.mode==3 else 486 if self.mode==1 else 542
+        if not replay and self.stage.auto:
+            top+=int(fade*5*math.cos(progress*15))
+            # Burst, short arc, or falling fragments, graded by speed and accuracy.
+            if progress<1:
+                for i in range(10+int(11*speed)+6*max(q,0)):
+                    a=i*2.4
+                    spread=(80+110*speed+i%5*20)*progress
+                    x=640+math.cos(a)*spread
+                    y=top-58+(math.sin(a)*spread*.57 if q==2 else
+                              -80*math.sin(progress*math.pi) if q==1 else 120*progress-85)
+                    box(x,y,5+i%9,4+i%4,(*color[:3],round(245*(1-progress))))
+                if q==2:
+                    r.draw_circle_lines(640,top-58,spread,(*color[:3],int(200*fade)))
+        box(18+shake,top,1244,710-top,INK)
+        box(18+shake,top,1244,5,color)
+        label(('СНИМКА   /   ' if replay else '')+row['title']+'    •    '+verdict,
+              38+shake,top+12,29,color,931,True)
+        size=31+int(13*fade) if self.stage.auto else 31
+        points=row['points']
+        if not replay and self.stage.auto:
+            points=round(points*min(1,progress*3))
+        label(f'+{points}',1110+shake,top+10,size,color,129,True)
+        box(990,top+23,103,10,CARD)
+        box(990,top+23,103*speed*(1-fade),10,color)
         show_call=q==2 or replay
-        label(self.name(self.rival) if show_call else 'ПРОБАЈ ВАКА',648,524,17,GREY,565,True)
-        label(row['call' if show_call else 'best'],648,552,21,LIME,575,True)
+        other=self.name(self.rival) if show_call else 'ПРОБАЈ ВАКА'
+        reference=row['call' if show_call else 'best']
         if self.mode==3:
-            label('   '.join(('промашено','блиску','точно','време')[g] for g in row['grades']),38,662,17,GOLD)
+            label('ТИ',38,top+51,19,GREY,540,True)
+            label(other,648,top+51,19,GREY,565,True)
+            label(row['reply'],38,top+74,22,PAPER,590,True)
+            label(reference,648,top+74,22,LIME,590,True)
+        else:
+            for i,(name,line) in enumerate((('ТИ',row['reply']),(other,reference))):
+                y=top+55+i*(64 if self.mode==1 else 36)
+                label(name,38,y+3,19,GREY,169,True)
+                label(line,218,y,25,LIME if i else PAPER,1010,True)
+        if self.mode==3:
+            for i,g in enumerate(row['grades']):
+                tint=(PINK,GOLD,LIME,GREY)[g]
+                box(38+295*i,692,280*max(0,min(1,progress*6-i)),4,tint)
+                label(('Промашено','Блиску','Точно','Време')[g],38+295*i,670,18,tint,272,True)
         elif q==1:
-            label('Темата ја имаш. Фати ја и римата.',38,655,21,GOLD)
+            label('Римата ја фати. Поентата ти кидна.',38,676,21,GOLD)
+        elif q==2:
+            label(f'Брзина   +{max(0,row["points"]-80)}   /   40',38,676,20,color)
+        else:
+            label('Следниот стих ти е шанса за пресврт.',38,676,20,color)
 
     def shelf(self):
         result=self.state=='result'
@@ -591,11 +669,11 @@ class Game:
         label(('ПОБЕДА' if t['won'] else 'РЕВАНШ?')+f"   /   {t['score']}    •    "+crew[0]+
               '   ×   '+crew[t['rival']+1].split(':')[0]+'    /    '+MODES[t['mode']],38,395,29,LIME,1180,True)
         best=max(t['log'],key=lambda a:a['points'])
-        label('Клупата памти   /   '+best['title'],38,448,18,GOLD,1100,True)
+        label('Клупата памти   /   '+best['title'],38,448,18,GOLD,387,True)
         for k,row in enumerate(t['log']):
-            x=862+k*63
-            box(x,453,54,30,(PINK,GOLD,LIME,GREY)[row['quality']])
-            label(str(row['points']),x+8,457,17,INK,40,True)
+            x=435+k*50
+            box(x,453,46,30,(PINK,GOLD,LIME,GREY)[row['quality']])
+            label(str(row['points']),x+6,457,17,INK,35,True)
         label(best['reply'],38,484,22,PAPER,1160,True)
         label(self.notice or f'Снимка   {i+1} / {len(self.tapes)}',38,596,17,GREY)
         self.button(38,635,320,49,'P   Пушти снимка',('replay',i),r.KEY_P)
@@ -621,7 +699,7 @@ class Game:
               'T   Двојно време без казна     M   Тишина     V   Глас     B   Бит\n'
               '← →   Камера     Тркалце   Зум     C   Движење     R   Почетен поглед\n'
               'L   Детали     N   Ден и ноќ     H   Продолжи',166,247,23,PAPER,940)
-        label('Во фокус дворот забавува. Битот и времето си течат.',166,477,24,GOLD,950,True)
+        label('Во фокус дворот забавува десетпати. Битот и времето си течат.',166,477,24,GOLD,950,True)
 
 
 class Scene(Game):

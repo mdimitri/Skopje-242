@@ -1,5 +1,6 @@
 """One sample clock for the instrumental, vocal percussion and live platter."""
 from queue import SimpleQueue
+import random
 
 import numpy as np
 import pyray as r
@@ -73,6 +74,8 @@ class Mix:
         self.master=1.
         self.position=0.
         self.events=[]
+        self.last_cue={}
+        self.crowd_bar=-1
         self.pending=SimpleQueue()
         self.vocals=True
         self.speech=speech.SpeechWorker()
@@ -81,6 +84,14 @@ class Mix:
         self.take=None
         self.level=0.
         self.data={p.stem:decode(p) for p in HERE.glob('*.ogg')}
+        # Brake and release a real turntable stroke without changing the song clock.
+        cut=self.data['cut1']
+        sweep=np.cumsum(np.geomspace(1.95,.065,22080))
+        brake=np.interp(sweep,np.arange(len(cut)),cut)*np.hanning(len(sweep))
+        self.ui_sounds={'brake':brake,'release':brake[::-1],
+                        'pick':self.data['slap3'][:5200],
+                        'undo':self.data['fist1'][:6000],
+                        'menu':self.data['thump3'][:7200]}
         try:
             self.stream=sd.OutputStream(samplerate=48000,channels=1,blocksize=512,callback=self.fill)
             self.stream.start()
@@ -88,10 +99,17 @@ class Mix:
             print(exc)
             self.stream=None
 
+    def ui(self,name):
+        if self.stream and not self.mute:
+            self.pending.put([self.ui_sounds[name],0,.44])
+
     def cue(self,name):
         if self.stream and not self.mute:
             audience=name in ("crowd","wow","woo")
-            self.pending.put([self.data[name],0,.24 if audience else .57])
+            choices=[name]+[name+str(i) for i in range(9)]
+            sound=random.choice([s for s in choices if s!=self.last_cue.get(name)])
+            self.last_cue[name]=sound
+            self.pending.put([self.data[sound],0,.52 if audience else .57])
 
     @property
     def busy(self):
@@ -128,15 +146,22 @@ class Mix:
         speed=self.bpm/96
         t=self.position+np.arange(count)*speed
         self.position+=count*speed
-        track=('soul','trap','funk','jazz')[self.style]
+        style=self.style
+        track=('soul','trap','funk','jazz')[style] if style<4 else 'beat'+str(style-4)
         music=self.data[track]
         # Ride the actual record backwards and forwards on the last beat of a phrase.
         beat=t/30000
         u=np.maximum(0,beat%16-15)
-        needle=t+np.sin(4*np.pi*u)*6800*np.sin(np.pi*u)
-        gain=(.44,.22,.46,.74)[self.style]
+        phrase=(beat//16).astype(int)
+        cut=(phrase+style)%11
+        needle=t+np.sin((2+cut%5)*np.pi*u)*(3900+cut*500)*np.sin(np.pi*u)
+        gain=(.44,.22,.46,.74)[style] if style<4 else 1.
         backing=music[needle.astype(int)%len(music)]*gain
-        voice=self.data['mouth']
+        if u.any():
+            sample=self.data['cut'+str(cut[-1] if u[-1] else cut[0])]
+            backing+=sample[(u*60000).astype(int)]*.31*np.sin(np.pi*u)
+        bank=(style+int(phrase[0])//2)%11
+        voice=self.data['box'+str(bank-1) if bank else 'mouth']
         mix=backing*(.5+.5*(beat%32<28))+voice[t.astype(int)%len(voice)]*.68
         take=self.take
         level=0.
@@ -145,12 +170,17 @@ class Mix:
             if take.done and self.take is take:
                 self.take=None
         self.level=.6*self.level+.4*level
+        bar=int(beat[-1]//8)
+        if bar!=self.crowd_bar:
+            self.crowd_bar=bar
+            if bar and not take and random.random()<.30:
+                self.cue(random.choice(('wow','woo','crowd')))
         while not self.pending.empty():
             self.events.append(self.pending.get())
         for event in self.events:
             data,offset,gain=event
             chunk=data[offset:offset+count]
-            mix[:len(chunk)]+=chunk*gain
+            mix[:len(chunk)]+=chunk*gain*(.35 if take else 1.)
             event[1]+=count
         self.events=[e for e in self.events if e[1]<len(e[0])]
         out[:,0]=np.tanh(mix)*self.gain*self.master*(not self.mute)

@@ -222,7 +222,69 @@ def rod(a,b,width,color):
     r.draw_cylinder_ex(V(*a),V(*b),width,width,16,color)
 
 
-def deck(beat):
+# Hand goals in actor space. Four-count gestures return to the same rest pose.
+def gesture(action,a,p):
+    wave=math.sin(p)
+    nod=math.cos(p)
+    left=a<0
+    rest=(a*.31,.58,.21)
+    return (
+        (a*(.06+.14*(1-nod)),1.08,.38),                      # clap
+        (a*.36,1.52+.16*wave,.19),                           # both fists
+        (.37+.17*wave,1.66,.08) if not left else rest,       # hail
+        (-.26,1.34+.16*nod,.42) if left else rest,           # point
+        (a*.14,1.42,.19),                                    # call out
+        (a*.23,.87,.10),                                     # hands on hips
+        (a*.53,.92+.28*a*wave,.22),                          # seesaw
+        (a*.16,1.48,.06) if left else rest,                  # listen
+        (a*.49,1.67,.04),                                    # wide cheer
+        (a*.10,1.65+.08*wave,.19),                           # overhead bounce
+        (a*.25,1.22+.14*wave,.46+.13*a*nod),                 # shadow box
+        (a*.32,.94+.15*a*wave,.46),                          # drum along
+        (a*.18,1.15,.29) if left else (.46,1.34+.2*wave,.23),# salute the MC
+        (a*.46,.82,.22+.17*nod),                             # push down
+        (a*.08,1.13,.24),                                    # hands to heart
+        (a*.26+.22*wave,1.62,.24),                           # sway overhead
+        (a*.12,1.33,.33) if not left else (-.48,1.01,.26),   # chin tap
+        (a*.24,1.11+.22*wave,.40+.14*nod),                   # roll arms
+        (a*.54,1.20,.12),                                    # open arms
+        (a*.06,1.43,.31) if left else (.29,1.57,.31),        # gasp
+        (a*(.33+.18*nod),1.03,.43),                          # spread the beat
+        (a*.45,1.03+.29*wave,.20) if left else rest,         # conduct
+        (a*.24,1.31+.25*max(0,nod),.31),                     # fist pump
+        (a*.31,.71+.09*wave,.27),                            # low bounce
+    )[action]
+
+
+# Cross step, forward reach, knee lift, arm sweep, torso twist, footwork speed.
+STEPS=(
+    (-.24,.29,.12,.17,18,1),(.21,.32,.18,-.16,22,1),
+    (-.12,.39,.09,.19,-15,2),(.29,.11,.08,.08,26,1),
+    (.04,.23,.32,-.13,9,1),(-.32,.16,.13,.12,29,1),
+    (.12,.34,.19,-.18,19,2),(.23,-.15,.10,.14,-18,1),
+    (-.10,.44,.12,.08,7,1),(.25,.07,.15,-.20,16,2),
+    (.11,-.18,.19,.15,26,1),(-.29,.21,.08,-.13,23,2),
+    (.18,.18,.28,.09,-19,1),(.29,.20,.16,.19,11,1),
+    (-.26,.32,.15,-.10,17,1),(.07,.38,.22,.20,-14,1),
+    (-.11,.20,.28,-.18,14,1),(.24,-.14,.11,.09,-27,2),
+    (.18,.27,.12,-.17,6,2),(-.21,.33,.18,.11,-21,1),
+    (.12,.12,.29,.19,24,1),(.29,.15,.17,-.12,-26,1),
+    (-.23,.20,.14,.08,22,2),(.14,.28,.19,.20,-25,1),
+)
+
+
+def freestyle(x,z,beat,kind):
+    # Two counts in, a turn on the front mark, then back outside the mic circle.
+    t=max(0,min(1,(beat-2)/3,(13-beat)/3))
+    reach=t*t*(3-2*t)
+    u=max(0,min(1,(beat-6)/2))
+    spin=(360 if kind==1 else -360)*u*u*(3-2*u)
+    lift=.32*max(0,1-((u-.5)*3)**2) if kind==2 else 0
+    return x-2.12*reach,z+1.05*math.sin(reach*1.83),spin+35*reach,lift
+
+
+def deck(beat,clock):
+    pulse=(1-clock%1)**4
     r.draw_cube((0,.795,-2.58),1.25,.105,.62,BLACK)
     for x in (-.325,.325):
         rod((x,.84,-2.58),(x,.871,-2.58),.257,STEEL)
@@ -234,7 +296,12 @@ def deck(beat):
         r.draw_cube((x*3,.32,-2.63),.42,.64,.42,BLACK)
         for y,radius in ((.22,.16),(.49,.08)):
             rod((x*3,y,-2.43),(x*3,y,-2.407),radius,STEEL)
-            rod((x*3,y,-2.407),(x*3,y,-2.39),radius*.86,BLACK)
+            front=-2.39+.045*pulse
+            rod((x*3,y,-2.407),(x*3,y,front),radius*.86,BLACK)
+            rod((x*3,y,front),(x*3,y,front+.01),radius*(.21+.3*pulse),GOLD)
+            for phase in (clock%1,(clock+.5)%1):
+                r.draw_circle_3d((x*3,y,front+.02+.2*phase),radius*(1+phase*.75),
+                                 UP,0,(87,255,215,round(244*(1-phase))))
     for i in range(8):
         r.draw_cube((0,.862,-2.78+i*.055),.071,.024,.038,GOLD if i<4+3*math.sin(beat*6.28) else STEEL)
 
@@ -280,6 +347,12 @@ class Stage:
         self.distance=5.45
         self.auto=True
         self.focus=.66
+        self.spot=0.
+        self.phrase=-1
+        self.stunt=0
+        self.fans={}
+        self.bags={6:[],7:[]}
+        self.slow_motion=False
 
     def close(self):
         self.pose.cache_clear()
@@ -330,10 +403,15 @@ class Stage:
             count=(beat+4*(self.hood%4))%16
             low=max(0,min(1,(count-7)/2,(16-count)/2))
             low=low**2*(3-2*low)
-            rock=math.sin(math.pi*count)
+            # Change vocabulary while both feet pass through centre.
+            move=(int(beat//4)+self.hood*5+energy//3*4)%len(STEPS)
+            side_step,forward,knee,sweep,twist,speed=STEPS[move]
+            rock=math.sin(math.pi*count*speed)
             accent=math.sin(math.pi*count/2)
-            side_step=.12+.025*style
             yaw+=19*rock+12*accent+low*26*sway
+            if energy%3:
+                x,z,spin,lift=freestyle(x,z,beat,energy%3)
+                yaw+=spin
         root=np.array([.025*math.sin(phase/2),(.48-g.J['pelvis'][1] if sit else -.025)-bounce,0])
         pose={b:np.eye(3) for b in h.BONES}
         pose['torso']=h._rot(7+4*s if rap else 4+2*s,8*s if rap else 0,3*c)
@@ -341,14 +419,14 @@ class Stage:
         if dance:
             root[0]=.105*rock
             root[1]-=.34*low+.045*abs(rock)
-            pose['torso']=h._rot(12+6*c-39*low,18*rock,10*accent-14*low)
+            pose['torso']=h._rot(12+6*c-39*low,twist*rock,10*accent-14*low)
             pose['head']=h._rot(4*c+18*low,-14*rock,0)
         elif not sit:
             root[0]+=.032*sway
             pose['torso']=pose['torso']@h._rot(0,7*sway,3*sway)
         W=g.fk(pose,root)
         turn=h._rot(0,yaw)
-        displacement=np.array([x,0.,z])
+        displacement=np.array([x,lift if dance and energy%3 else 0.,z])
         mouth=W['head'][1]+W['head'][0]@(h.model(key,self.tier).mouth-g.J['head'])
         for side in ('-1','1'):
             a=int(side)
@@ -370,20 +448,21 @@ class Stage:
                 hand=[a*.22,.66+.07*sway,.32]
                 if style==2 and a>0:
                     hand=[.25,.95+.12*c,.28]
-            if role=='fan' or energy and role=='idle':
+            if role=='fan':
+                weight=math.sin(math.pi*beat/4)**2
+                goal=gesture(energy,a,phase*.5)
+                hand=np.array(hand)*(1-weight)+np.array(goal)*weight
+            if energy and role=='idle':
                 hand=[a*(.36+.14*s),1.32+.22*c+.14*energy,.18]
-                if i==6:
-                    hand=[a*(.055+.16*(1-c)),1.08+.06*sway,.38]
             if role=='bump':
                 hand=[a*.04,1.0,.51] if a<0 else hand
             if dance:
                 step=max(0,a*rock)
                 reach=max(0,a*accent)
-                cross=(count<4 or count>=12)
-                upright=[a*(.16+(-.24 if cross else side_step)*step),.113+.12*step,.29*step]
+                upright=[a*(.16+side_step*step),.113+knee*step,forward*step]
                 floor=[a*(.19+.23*reach),.113+.11*reach,.28+.29*reach]
                 foot=np.array(upright)*(1-low)+np.array(floor)*low
-                high=[a*(.43+.17*rock*a),1.02+.25*a*rock,.23-.13*a*accent]
+                high=[a*(.43+sweep*rock*a),1.02+.25*a*rock,.23-.13*a*accent]
                 brace=[-.37,.095,-.21] if a<0 else [.52,.89+.18*c,.24]
                 hand=np.array(high)*(1-low)+np.array(brace)*low
             g.leg(W,side,foot)
@@ -399,16 +478,17 @@ class Stage:
                            for bone in ('hand','foot') for side in ('-1','1')])
         return matrices,turn@g.fist(W,'-1')+displacement,turn@np.array([.04,.082,-.087]),tips
 
-    def streaks(self,i,x,z,yaw,tick,rate):
+    def streaks(self,i,x,z,yaw,tick,rate,stunt):
         # Sample in dance time so the same arc survives focus, pauses and frame drops.
-        history=[self.pose(i,x,z,yaw,'dance',j%(16*rate)/rate,0)[3]
-                 for j in range(tick-round(rate*.36),tick+1)]
+        stride=5 if self.slow_motion else 1
+        history=[self.pose(i,x,z,yaw,'dance',j%(16*rate)/rate,stunt)[3]
+                 for j in range(tick-round(rate*.36/stride)*stride,tick+1,stride)]
         paths=np.array(history)
         distances=np.linalg.norm(np.diff(paths,axis=0),axis=2)
         for limb,path in enumerate(paths.transpose(1,0,2)):
             ink=(74,242,255) if limb<2 else (255,187,47)
             for k,(a,b) in enumerate(zip(path,path[1:])):
-                speed=distances[k,limb]*rate
+                speed=distances[k,limb]*rate/stride
                 if speed<.68:
                     continue
                 u=(k+1)/(len(path)-1)
@@ -425,21 +505,32 @@ class Stage:
                                            (255,249,210,int(235*fade)))
 
     def person(self,i,x,z,yaw,role,beat,energy=0):
-        rate=12 if self.low else 30
+        rate=(12 if self.low else 30)*(5 if self.slow_motion else 1)
+        if role=='fan':
+            period=int(beat//4)
+            if self.fans.get(i,(-1,))[0]!=period:
+                # A shuffled bag avoids cycling and lets each neighbour react independently.
+                if not self.bags[i]:
+                    self.bags[i]=random.sample(range(24),24)
+                bag=self.bags[i]
+                pick=next((k for k,g in enumerate(bag) if (g in (0,1,2,4,8,9,12,15,19,22))==bool(energy)),0)
+                self.fans[i]=(period,bag.pop(pick))
+            energy=self.fans[i][1]
         tick=round(beat*rate)
         frame=tick%((16 if role=='dance' else 4)*rate)/rate
         matrices,fist,axis,_=self.pose(i,x,z,yaw,role,frame,energy)
         r.set_shader_value_v(self.shader,self.loc['bones'],r.ffi.cast('void *',r.ffi.from_buffer(matrices)),
                              r.SHADER_UNIFORM_VEC4,3*len(h.BONES))
+        sx,sz=freestyle(x,z,frame,energy%3)[:2] if role=='dance' and energy%3 else (x,z)
         for radius in (.36,.29,.21):
-            rod((x,.001,z),(x,.003,z),radius,(20,15,27,42))
+            rod((sx,.001,sz),(sx,.003,sz),radius,(20,15,27,42))
         if not self.low:
             self.mode(1,1)
             r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
         self.mode(1,0,.037*self.level if role=='mic' else .014*(1+math.sin(beat*math.tau*3)) if role=='box' else 0)
         r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
         if role=='dance':
-            self.streaks(i,x,z,yaw,tick,rate)
+            self.streaks(i,x,z,yaw,tick,rate,energy)
         if role=='mic':
             tip=fist+axis
             rod(fist-axis*1.35,tip,.024,BLACK)
@@ -447,24 +538,30 @@ class Stage:
             r.draw_sphere(V(*tip),.045,STEEL)
             rod(tip-.09*axis,tip+.09*axis,.046,BLACK)
 
-    def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0):
+    def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0,preview=False):
         self.level=level
+        self.slow_motion=focus>.05
         self.load(hood)
         x,z,moving=player
         approaching=z>2.6
         angle=self.angle+(.57*math.sin(motion*.118) if self.auto and not approaching else 0)
         aim=(x*.6,1.05,max(0,z-2.6)) if approaching else (0,self.focus,0)
+        self.spot+=.15*(float(preview and self.auto)-self.spot)
+        aim=(aim[0]+self.spot*.94,aim[1]+self.spot*.51,aim[2])
         pulse=(.5+.5*math.cos(beat*math.tau))**5 if self.auto and not approaching else 0
         kick=pulse*(.5+.5*math.cos(beat*math.pi)**2)*(1.55 if energy else 1)
-        radius=self.distance-.072*kick*(1-focus)-(.24*focus if self.auto else 0)
+        radius=self.distance-.36*self.distance*self.spot-.072*kick*(1-focus)-(.24*focus if self.auto else 0)
         eye=(aim[0]+radius*math.sin(angle),2.02+.019*kick,aim[2]+radius*math.cos(angle))
         r.clear_background((31,42,72,255) if self.night else (157,192,218,255))
-        r.begin_mode_3d(r.Camera3D(eye,aim,UP,43,0))
+        camera=r.Camera3D(eye,aim,UP,43,0)
+        if preview:
+            self.mark=r.get_world_to_screen_ex((.94,1.42,0),camera,1280,720)
+        r.begin_mode_3d(camera)
         r.set_shader_value(self.shader,self.loc['eye'],r.ffi.new('float[]',list(eye)),r.SHADER_UNIFORM_VEC3)
         self.mode()
         r.draw_model(self.world,(0,0,0),1,r.WHITE)
         r.draw_model(self.wall,(0,0,0),1,(178,156,141,255) if self.night else r.WHITE)
-        deck(motion)
+        deck(motion,beat)
         seats=[(-2.87,-1.19,12),(2.80,-1.19,-15)]
         # Alternate benches. Only the outgoing and incoming MC move during a change.
         swap=turn%2
@@ -481,15 +578,21 @@ class Stage:
                 pose='sit' if weight<.06 else 'mic' if incoming else 'walk'
                 self.person(i,px,pz,sy+(-65-sy)*weight,pose,motion)
             elif i==rival:
-                self.person(i,.49 if bump else .94,0,-90 if bump else -65,
+                if preview:
+                    for radius in (.39,.45+.05*math.sin(beat*math.tau)):
+                        r.draw_circle_3d((.94,.014,0),radius,(1,0,0),90,GOLD)
+                self.person(i,.49 if bump else .94,0,-90 if bump else -65+52*self.spot,
                             'bump' if bump else 'mic' if speaker==i else 'idle',motion,energy)
             else:
                 self.person(i,*seats.pop(),'sit',motion+i*.18)
         self.person(3,0,-3.04,0,'dj',motion)
         self.person(4,-1.89,-.82,35,'box',motion)
-        self.person(5,2.21,.69,-35,'dance',motion)
-        self.person(6,-2.61,.22,67,'fan' if energy else 'idle',motion+.14,energy)
-        self.person(7,1.81,-.81,-40,'fan' if energy else 'idle',motion+.32,energy)
+        if self.phrase!=int(motion//16):
+            self.phrase=int(motion//16)
+            self.stunt=3*((self.stunt//3+random.choice((1,5)))%6)+random.choice((0,0,0,1,2))
+        self.person(5,2.21,.69,-35,'dance',motion,self.stunt)
+        self.person(6,-2.61,.22,67,'fan',motion+.14,energy)
+        self.person(7,1.81,-.81,-40,'fan',motion+1.32,energy)
         self.person(8,-.49 if bump else x,z,90 if bump else 115 if z==0 else 180,
                     'bump' if bump else 'walk' if moving else 'mic' if speaker==8 else 'idle',motion)
         r.end_mode_3d()

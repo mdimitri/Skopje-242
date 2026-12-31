@@ -733,3 +733,11 @@ In both builders the courtyard moves at one third speed while the beat and count
 Test both builders through the picker. Choose three pieces, remove the middle one and verify the outer two stay in order. Compare five musical beats with five thirds of a dance beat, submit and check the phase after three more beats. With the inspector enabled wait two minutes on each prompt and check that manual choices still work. These checks cover timing and selection. Whether the effect makes reading easier still needs player review.
 
 A fast gesture needs a short memory. In Меѓу блокови the wrist and ankle trails sample recent dance poses, so they curve with a kick and slow down with the dancer. Compare the same kick in normal play and focus. Pause the scene, change camera angle and check that the streak stays attached in space. The same test applies to a racket swing. Keep colour independent of the answer key when styling the choice bubbles.
+
+### Меѓу блокови • Let the longest reply set the layout
+
+Three columns squeezed a long comeback into a tiny label. Four direct answers now get a row each. The largest builder uses two columns of eight lines. Hovering previews the performer, while the lime choice stays selected. A marker at the feet disappeared behind the menu, so the new brackets follow the face.
+
+The first rehearsal slowed only the builders to one third. All four now advance the scene one beat per ten musical beats. A platter brake and release mark the edges. Speakers pulse on the original clock. Draw hand goals from independent bags and return to rest between gestures to keep the audience from moving in unison.
+
+Test the sixteen-line bank at night, remove a middle choice, then compare an early hit, a late hit, a rhyme that misses the point and a timeout. Verify that hovering changes neither target nor tempo. In a street market, use the same test for a crowded price list. The timing and input checks run in the sandbox. First-time readers still need to assess legibility.
