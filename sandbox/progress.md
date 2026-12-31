@@ -307,3 +307,11 @@ git show --stat 43530817
 git diff cdffa9b4 43530817 -- src/main.py src/equipment.py src/gearbook.py
 git log -S "A01a" --oneline -- sandbox/progress.md
 ```
+
+## Меѓу блокови rehearsal
+
+Start with rap.bat. [Brief, controls and review gaps](../sandboxes/activities/rap/README.md). The four formats share 65 tracks. The shelf is local to the sandbox. Future city work should start from a real courtyard and keep that shelf separate.
+
+The first verse board obscured the speakers. The revised camera raises them above the choices. A timed miss followed by a strong reply produced the recovery line about the number five bus. The first runs showed large timing swings. Caching repeated poses reduced work. In the last hidden-window orbit at 1280 × 720 on the RTX 4070 Laptop, the 90 measured frames after warm-up took 3.65 ms median and 14.69 ms at the 95th percentile. Reduced detail measured 2.81 and 8.25 ms. These are frame-loop timings under varying system load, not isolated GPU timings. Earlier runs reached 50 ms median before caching. Test a cold scene and sustained play separately.
+
+The street rigs, contact, projected shadows and speech remain stylised. Review the mic exchange, breaker transition and voice cadence in motion with Macedonian players before porting. Tests reconstruct a replay from a temporary shelf. They do not establish that people will enjoy several hours.

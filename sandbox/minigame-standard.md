@@ -707,3 +707,19 @@ The first release has no goal. A roof, a neighbourhood and a pair of wings have 
 **An example for a different genre.** A delivery scooter could begin the same way. Let the player ride through one neighbourhood with no parcel, and add the first address only when braking, kerbs and stairs feel right. This is a proposal.
 
 **Concrete test.** `tools/test_pigeon.py` taps and holds Space, walks off a roof, holds S from height until the feet touch and flies at a wall with random keys while checking that no frame ends inside it. Human review still has to judge the wide side-eye lens, the first-person head bob, the sound mix and the walk up to a flock.
+
+## 20   Меѓу блокови
+
+### Let the player build a reply
+
+A request to assemble a verse turned into two different gestures. The player wanted words for a single line and whole lines for a verse. We kept both alongside the quick four-choice battles. Each builder lets the player take a piece back before committing.
+
+**Count repeated words.** A line can need the same word twice. Deal enough copies for either authored reply. A tile belongs to a position on the board, so removing one copy leaves the other in the sentence. Offer a hint about the next word or the rhyme without changing the score.
+
+**Leave room for the performer.** The first sixteen-line board cut across the faces. Reframing the scene gives the speakers space above the answer bank. When the clock runs out, show the player's attempt and a possible comeback. Keep the missed turn on the tape even after a perfect recovery.
+
+### Reuse and tests
+
+**A proposal for a cooking game.** Offer individual ingredients for one sauce and finished dishes for a dinner. Ask for two onions in one recipe, remove the first and check that the second stays in the pan.
+
+**Concrete test.** In sandboxes/activities/rap/test_rap.py, compare an immediate answer with the same quality just before expiry. Commit again and check for a single score. Time out, recover and reopen the saved set. The rendered rehearsal checks all thirteen crews. Long sessions with first-time players and the musical phrasing of the synthetic voices still need human review.
