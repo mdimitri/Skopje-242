@@ -76,3 +76,9 @@ Test a quick hit, miss, comeback, partial rhyme and timeout. The verdict pops at
 ## Replay
 
 From the results or P → Мои снимки, press X to export the chosen replay to rap battles in the game folder. ESC cancels. Video uses the Windows Media Foundation writer from tools/promo/mp4.py, H.264 at 1280 × 720 and 24 fps with 48 kHz AAC. The game regenerates performances from the saved words, result, beat and crew. It honours M and V. It does not record desktop audio, microphone input or time spent deciding. Check a cancelled export, a second export and playback with audio.
+
+## Listening pass
+
+Read each exchange aloud in order. Cover the last word of both replies. The winner should still answer the setup. The near miss can keep the sound or object while missing the joke. In Кисела Вода the wedding envelope paid for fuel. Saying the van runs on petrol gets the rhyme and loses the point. Keep the warmup set separate so a spectator cannot hear the winning exchange in advance.
+
+Use the [artist studies](../../../docs/mk%20rap%20rulebook.md), [listening notes](../../../docs/mk%20rap%20alamanac.md) and [local vocabulary](../../../docs/Skopje_slang_bible.txt) as writing references. Word and vowel counts help check room for a breath. They cannot establish who would say a line. The 504 triples, 90 two-line hooks and 380 two-line warmups contain 2,452 lyric fields. Crowd reactions are counted separately. Run test_rap.py with --render after changing the banks or grammar.txt.

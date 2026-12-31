@@ -37,8 +37,19 @@ def rules():
     assert len(HOOKS)==len(TRACKS)==5*len(CREWS)
     assert all(len(s)==2 for s in HOOKS)
     assert all(len(s)==9 for s in CREWS)
+    warmups={tuple(words(' '.join(pair))) for h in range(len(CREWS))
+             for mc in range(3) for pair in pickups(h,mc)}
+    assert len(warmups)==20+len(CREWS)*(8+3*4)
+    assert warmups.isdisjoint(tuple(words(' '.join(hook))) for hook in HOOKS)
+    replies=set()
     for h in range(len(CREWS)):
         local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
+        for call,best,near in local:
+            assert tuple(words(call+' '+best)) not in warmups
+            for line in (best,near):
+                key=tuple(words(line))
+                assert key not in replies,line
+                replies.add(key)
         for d in range(3):
             assert len(pickups(h,d))==32
             for call,best,near in local:
