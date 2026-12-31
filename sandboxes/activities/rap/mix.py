@@ -76,6 +76,7 @@ class Mix:
         self.events=[]
         self.last_cue={}
         self.crowd_bar=-1
+        self.quiet_until=0
         self.pending=SimpleQueue()
         self.vocals=True
         self.speech=speech.SpeechWorker()
@@ -84,14 +85,10 @@ class Mix:
         self.take=None
         self.level=0.
         self.data={p.stem:decode(p) for p in HERE.glob('*.ogg')}
-        # Brake and release a real turntable stroke without changing the song clock.
-        cut=self.data['cut1']
-        sweep=np.cumsum(np.geomspace(1.95,.065,22080))
-        brake=np.interp(sweep,np.arange(len(cut)),cut)*np.hanning(len(sweep))
-        self.ui_sounds={'brake':brake,'release':brake[::-1],
-                        'pick':self.data['slap3'][:5200],
-                        'undo':self.data['fist1'][:6000],
-                        'menu':self.data['thump3'][:7200]}
+        self.ui_sounds=dict(menu='tap',pick='pop',undo='drop',brake='stop',release='rise',
+                            auto='flip',second='auto',hood='spray',mode='ping',rival='flick',select='switch',
+                            page='shuffle',replay='rewind',go='bass',beat='chirp',help='can',
+                            win='cash',miss='scuff',bump='clap',handoff='zip',start='smack')
         try:
             self.stream=sd.OutputStream(samplerate=48000,channels=1,blocksize=512,callback=self.fill)
             self.stream.start()
@@ -101,7 +98,26 @@ class Mix:
 
     def ui(self,name):
         if self.stream and not self.mute:
-            self.pending.put([self.ui_sounds[name],0,.44])
+            sound=self.data[self.ui_sounds[name]]
+            self.pending.put([sound,0,.24 if name in ('pick','undo','menu','auto') else .36])
+
+    def reaction(self,quality,speed=0,comeback=False):
+        if not self.stream or self.mute:
+            return
+        self.quiet_until=self.position+4*30000
+        if quality==2:
+            names=['roar0','roar3','roar5'] if comeback or speed>.72 else ['roar1','roar2','roar4']
+        elif quality==1:
+            names=['laugh0','laugh1','groan2','groan3']
+        elif quality<0:
+            names=['groan0','groan1','boo1']
+        else:
+            names=['boo0','boo1','boo2']
+        name=random.choice([s for s in names if s!=self.last_cue.get('reaction')])
+        self.last_cue['reaction']=name
+        self.pending.put([self.data[name],0,.39 if quality==1 else .62])
+        if quality==2 and speed>.72:
+            self.pending.put([self.data['chime'],0,.24])
 
     def cue(self,name):
         if self.stream and not self.mute:
@@ -173,7 +189,7 @@ class Mix:
         bar=int(beat[-1]//8)
         if bar!=self.crowd_bar:
             self.crowd_bar=bar
-            if bar and not take and random.random()<.30:
+            if bar and not take and self.position>self.quiet_until and random.random()<.30:
                 self.cue(random.choice(('wow','woo','crowd')))
         while not self.pending.empty():
             self.events.append(self.pending.get())

@@ -20,7 +20,31 @@ void main(){
     float glass=step(.98,dye.a)*(1.-mode.x);
     vec3 albedo=dye.rgb;
     if(mode.x>.5){
-        albedo*=texture(texture0,uv).rgb;
+        if(dye.a>.5) albedo*=texture(texture0,uv).rgb;
+        else {
+            // Print follows the jersey as the torso bends. The other panels use zero.
+            float kit=round(dye.a*255.)-1.;
+            vec2 chest=vec2((.25-uv.x)*6.28,uv.y-.64);
+            vec3 printInk=dot(albedo,vec3(.3,.6,.1))>.53?vec3(.075,.066,.15):vec3(.98,.88,.66);
+            if(kit>=0.){
+                if(mod(kit,3.)==1.){
+                    float slash=chest.y+chest.x*.37;
+                    if(abs(slash)<.095 || abs(slash+.15)<.018)albedo=mix(albedo,printInk,.87);
+                }else if(mod(kit,3.)==2.){
+                    if(abs(chest.x)<.024) albedo=printInk;
+                    if(abs(chest.x)>.12 && abs(chest.x)<.62 && abs(chest.y)<.064)
+                        albedo=mix(albedo,printInk,mod(floor(uv.x*72.)+floor(uv.y*15.),2.));
+                }else if(abs(chest.x)<.45 && abs(chest.y)<.095){
+                    vec2 mark=vec2(fract(chest.x/.3+.5)-.5,chest.y/.19);
+                    bool four=abs(chest.x)<.15;
+                    bool horizontal=abs(mark.y)<.08||(!four&&abs(mark.y)>.36);
+                    bool vertical=(mark.x>.23&&(four||mark.y>0.))||(mark.x<-.23&&(four?mark.y>0.:mark.y<0.));
+                    if(abs(mark.x)<.38&&(horizontal||vertical)) albedo=printInk;
+                }
+            }
+            float stitch=abs(fract(uv.x*2.)-.5);
+            albedo*=.97+.08*grit-.26*smoothstep(.48,.5,stitch);
+        }
     }else{
         vec2 art=vec2(2.);
         if(N.y>.9 && p.y<.001) art=(p.xz-vec2(0.,.66))/vec2(2.1,-2.1)+.5;
@@ -35,6 +59,22 @@ void main(){
         albedo*=1.-.37*smoothstep(1.75,2.7,dirt);
         if(N.y<.3) albedo*=1.-.42*exp(-abs(p.y)*3.5)*dirt*.58;
         float stain=hash(floor(st*6.));
+        // Rain streaks under joints, uneven wet patches and ingrained paving dirt.
+        vec2 plane=vec2(st.x,p.y);
+        float runoff=hash(floor(plane*vec2(19.,.8)))*.65+hash(floor(plane*vec2(73.,2.)))*.35;
+        float soil=exp(-max(0.,p.y)*2.3)*smoothstep(.38,.94,runoff);
+        if(abs(N.y)<.45 && dye.a<.8)
+            albedo*=1.-.33*soil-.13*smoothstep(.72,.94,runoff);
+        if(N.y>.9 && p.y<.01){
+            float wet=sin(p.x*3.+sin(p.z*4.))+cos(p.z*3.+sin(p.x*2.))+grit*.75;
+            float oil=smoothstep(.7,1.8,wet);
+            albedo*=1.-.23*oil;
+            glass=max(glass,.21*oil);
+            for(int side=-1;side<=1;side+=2){
+                vec2 d=p.xz-vec2(float(side)*6.82,-1.03);
+                albedo*=.43+.57*smoothstep(.48,1.25,length(d*vec2(.46,.93)));
+            }
+        }
         if(N.y>.9 && p.y<.01){
             vec2 tile=fract(st*vec2(.85,1.7));
             float edge=min(min(tile.x,1.-tile.x),min(tile.y,1.-tile.y));
@@ -50,8 +90,9 @@ void main(){
     float gloss=pow(max(0.,dot(normalize(L+V),N)),mix(12.,80.,glass));
     float rim=pow(1.-abs(dot(N,V)),3.);
     vec3 sky=mix(vec3(.64,.77,.94),vec3(.12,.18,.38),mode.z);
-    vec3 lit=pow(max(albedo,0.),vec3(2.2))*(sky*(.52+.22*N.y)+
-        vec3(1.,.73,.49)*diffuse*(1.6-mode.z)+vec3(1.3,.52,.21)*mode.z*9./(3.+dot(p.xz,p.xz)));
+    vec3 lit=pow(max(albedo,0.),vec3(2.2))*(sky*(.35+.17*N.y)+
+        vec3(1.,.75,.49)*diffuse*(2.15-1.6*mode.z)+vec3(1.3,.52,.21)*mode.z*9./(3.+dot(p.xz,p.xz)));
+    lit+=vec3(.11,.35,.68)*rim*rim*(.19+.44*mode.z)*smoothstep(.05,.95,N.x);
     lit+=gloss*(.022+.38*glass)+rim*sky*(.045+.3*glass);
     if(glass>.5)lit+=mode.z*vec3(1.,.57,.18)*step(.56,hash(floor(st/2.)));
     lit=mix(lit,sky,smoothstep(7.,48.,distance(eye,p))*.6);

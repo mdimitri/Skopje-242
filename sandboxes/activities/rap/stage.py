@@ -7,23 +7,74 @@ import numpy as np
 import pyray as r
 import font
 import gl3d
+import vehicles
 import heromesh as h
 
 from sandboxes.activities.rap.paint import paint
+from sandboxes.activities.rap.street import furniture, unit_box, deck, rod, BLACK, GOLD, RED, STEEL
 from sandboxes.activities.rap.battle import HERE, CREWS
 
 V = r.Vector3
 UP = V(0,1,0)
-BLACK = (24,23,31,255)
-GOLD = (255,190,65,255)
-RED = (226,61,44,255)
-STEEL = (154,161,165,255)
 MALE = ('Jogger','Telefonash','Teretana Brat','Influenser','Dostavuvach','bilder','srednoskolec','navivac','Student','Hipster')
 FEMALE = ('fitka','Muzicharka','Trenerka','Studentka','Navivachka','Maratonka','Blogerka','Programerka','Trendseterka','Cvekarka','Mehanicharka')
 # Three MCs, platter, percussion, floor, two regulars
 CAST = ('fmfmffmf','mfmffmmf','fmfmfffm','mfmfmfmm','mfmfmffm','fmfmmfmf','mfmfmffm',
         'fmffmmmf','mfmmfmfm','fmfmfmff','mfmmmffm','fmfmmffm','mfmfmmff')
 PAINT = [(199,67,46),(37,116,132),(222,155,48),(66,73,91),(136,68,107),(53,123,95)]
+
+
+def streetwear(key,tier,base,pop,tint):
+    """Ring profiles follow the same joint matrices as the hands and shoes."""
+    joints=h.rig(key).J
+    count=12 if tier==1 else 20
+    theta=np.arange(count)*math.tau/count
+    indices=np.arange(count)
+    triangles=np.stack((indices,indices+count,(indices+1)%count,
+                        (indices+1)%count,indices+count,(indices+1)%count+count),1).flatten()
+    parts=[]
+    def tube(start,end,bones,profile):
+        axis=end-start
+        side=np.cross(axis,[0,0,1])
+        side/=np.linalg.norm(side)
+        u=np.outer(np.cos(theta),side)
+        v=np.outer(np.sin(theta),[0,0,1])
+        normal=u+v
+        b1,b2=(h.BONES.index(b) for b in bones)
+        panel=1+tint if bones[0]=='pelvis' else 0
+        prev=None
+        for t,width,depth,weight,shade in profile:
+            ring=start+axis*t+u*width+v*depth
+            data=np.column_stack((ring,normal,np.arange(count)/count,np.full(count,t),
+                                  np.tile((*shade,panel,b1,b2,weight,0),(count,1))))
+            if prev is not None:
+                # Duplicate the edge for a hard screen-printed colour change.
+                prev[:,8:11]=shade
+                parts.append(np.vstack((prev,data))[triangles])
+            prev=data
+    pants=[(30,34,52),(52,72,98),(47,42,61),(94,76,56)][tint%4]
+    stripe=pop if tint%3 else (246,238,206)
+    width=abs(joints['arm1'][0])+.064
+    trim=pop if tint%3==0 else base
+    band=stripe if tint%3==0 else base
+    tube(joints['pelvis'],joints['head'],('pelvis','torso'),[
+        (-.17,width*.92,.174,0,base),(-.12,width,.182,0,trim),
+        (.13,width,.181,.12,base),(.39,width*.96,.17,.7,base),
+        (.46,width,.174,.82,trim),(.52,width,.177,.94,band),
+        (.78,width+.01,.188,1,base),(.89,width*.88,.14,1,base),
+        (.97,.102,.107,1,base),(1.04,.096,.095,1,pop)])
+    for a in ('-1','1'):
+        tube(joints['foot'+a],joints['thigh'+a],('calf'+a,'thigh'+a),[
+            (-.08,.089,.092,0,pants),(.02,.096,.107,0,pants),
+            (.08,.11,.128,0,stripe),(.17,.115,.141,0,pants),
+            (.43,.103,.119,.08,pants),(.57,.114,.132,.79,pants),
+            (.84,.125,.147,1,pants),(1.22,.119,.149,1,pants)])
+        tube(joints['hand'+a],joints['arm'+a],('fore'+a,'arm'+a),[
+            (-.02,.054,.054,0,base),(.13,.066,.071,0,pop),
+            (.25,.083,.086,0,base),(.45,.088,.09,.08,base),
+            (.57,.096,.094,.92,base),(.68,.098,.097,1,stripe),
+            (.8,.102,.101,1,pop),(1,.102,.105,1,base),(1.17,.063,.071,1,base)])
+    return np.vstack(parts)
 
 
 def actor(key, shader, atlas, tier, tint):
@@ -33,17 +84,37 @@ def actor(key, shader, atlas, tier, tint):
     w = np.take_along_axis(m.weight,order,axis=1)
     skin = np.column_stack((order[:,1],order[:,0],w[:,0]/w.sum(axis=1),m.jaw))
     col = m.rgb.copy()
-    col[np.isin(m.materials,['Top','Hood','Hat'])] = PAINT[tint%6]
-    col[np.isin(m.materials,['Legs'])] = [(39,46,62),(61,75,94),(49,47,49),(94,83,66)][tint%4]
-    pos = m.pos.copy()
-    pants = np.array(m.materials)=='Legs'
-    pos[pants,0] *= 1.06
-    pos[pants,2] *= 1.08
+    # Resize clothes in bind space only. The hand sockets and shoes keep their scale.
+    material=np.array(m.materials)
+    pos=m.pos.copy()
+    top=np.isin(material,['Top','Hood'])
+    pants=material=='Legs'
+    base,pop=[
+        ((213,55,47),(255,216,90)), ((36,154,168),(212,255,124)),
+        ((247,155,27),(34,46,87)), ((74,54,170),(54,235,219)),
+        ((196,45,125),(255,186,58)), ((41,104,75),(251,231,173)),
+        ((32,40,67),(255,94,46)), ((218,205,172),(116,55,163)),
+        ((86,58,139),(232,246,79))][tint]
+    col[top]=base
+    col[np.isin(material,['Hat','Shoe'])]=base
+    col[np.isin(material,['Trim','Brim','Laces','Accent'])]=pop
+    col[pants]=[(39,46,62),(61,75,94),(49,47,49),(94,83,66)][tint%4]
+    wear=streetwear(key,tier,base,pop,tint)
+    # Retain heads, shoes, hands and accessories. Remove clothes under the new shell.
+    bone=order[:,1]
+    covered=~np.isin(bone,[h.BONES.index(b) for b in ('head','foot1','foot-1','hand1','hand-1')])
+    covered &= ~np.isin(material,['Hat','Hood','Hair','Brim','Shoe','Sole','Laces','ShoeTrim'])
+    keep=np.repeat(~covered[f].reshape(-1,3).all(1),3)
+    tex=m.uv[True][keep]
+    f=f[keep]
     mesh = r.Mesh()
-    mesh.vertexCount, mesh.triangleCount = len(f),len(f)//3
+    mesh.vertexCount=len(f)+len(wear)
+    mesh.triangleCount=mesh.vertexCount//3
     arrays = []
-    for field,a in [('vertices',pos[f]),('normals',m.nrm[f]),('texcoords',m.uv[True]),
+    for field,a in [('vertices',pos[f]),('normals',m.nrm[f]),('texcoords',tex),
                     ('colors',np.column_stack((col[f],np.full(len(f),255)))),('tangents',skin[f])]:
+        offset={'vertices':0,'normals':3,'texcoords':6,'colors':8,'tangents':12}[field]
+        a=np.vstack((a,wear[:,offset:offset+a.shape[1]]))
         byte = field == 'colors'
         arrays.append(np.ascontiguousarray(a,np.uint8 if byte else np.float32))
         setattr(mesh,field,r.ffi.cast('unsigned char *' if byte else 'float *',r.ffi.from_buffer(arrays[-1])))
@@ -57,10 +128,7 @@ def actor(key, shader, atlas, tier, tint):
 
 def courtyard(hood,shader):
     rng = random.Random(hood)
-    corners = np.array([(x,y,z) for x in (-1,1) for y in (-1,1) for z in (-1,1)])
-    faces = np.array([[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]])
-    tri = corners[faces[:,[0,1,2,0,2,3]]].reshape(-1,3)*.5
-    normals = np.repeat(np.vstack((-np.eye(3),np.eye(3)))[[0,3,1,4,2,5]],6,axis=0)
+    tri,normals=unit_box()
     parts,colors = [],[]
 
     def block(x,y,z,w,b,d,c,glass=False):
@@ -97,15 +165,7 @@ def courtyard(hood,shader):
                             wall(x+.8,y-1.11+k*.06,-.57,.54,.028,.03,(64,66,69))
                     if rng.random()<.32:
                         wall(x,y+.62,-.25,2,.48,.06,(152,140,126))
-    for x,z in [(-2.45,-1.38),(2.45,-1.38)]:
-        for i in range(5):
-            block(x,.415,z+i*.109-.22,2.12,.068,.098,(132+i*6,75+i*5,36))
-        for dx in (-.81,.81):
-            block(x+dx,.20,z,.14,.40,.48,(58,60,57))
-            block(x+dx,.60,z-.29,.06,.87,.07,(45,50,53))
-        for k in range(3):
-            block(x,.68+k*.14,z-.29,2.1,.118,.055,(152,86,42))
-    block(0,.37,-2.58,1.54,.74,.72,(135,126,116))
+    furniture(block,hood)
     for x in (-4.65,4.65):
         block(x,.22,-3.6,2.3,.44,1.6,(113,105,98))
         block(x,.446,-3.6,2.16,.025,1.45,(76,89,48))
@@ -200,6 +260,21 @@ def courtyard(hood,shader):
                 for d in (-.18,.18):
                     block(x+dx,.34,z+d,.04,.68,.04,iron)
                 block(x+dx,.68,z,.04,.04,.4,accent)
+    # Washing lines, clips, outdoor AC units, and a few lights in occupied flats.
+    for side in (-1,1):
+        for floor in range(3):
+            y=3.35+floor*2.9
+            x=side*(2.2+((floor+hood)%3)*2.1)
+            block(x,y+1.15,-9.6,3.8,.016,.018,iron)
+            for k in range(5):
+                hgt=rng.uniform(.36,.78)
+                dx=x-1.42+.69*k
+                block(dx,y+1.14-hgt*.5,-9.6,.57,hgt,.027,rng.choice((cream,accent,wood,PAINT[3])))
+                for clip in (-.21,.21):
+                    block(dx+clip,y+1.15,-9.57,.026,.087,.028,wood)
+            block(x+side*2.18,y,-9.68,.78,.49,.35,cream)
+            for j in range(6):
+                block(x+side*2.18,y+.15-.06*j,-9.49,.62,.022,.03,iron)
     # Clusters of small two-sided leaves around the branch tips.
     gen=np.random.default_rng(hood)
     centres=gen.normal(size=(2,22,1,1,3))*(.7,.53,.49)
@@ -213,13 +288,23 @@ def courtyard(hood,shader):
     a=np.vstack((np.concatenate(parts),leaves.reshape(-1,3)))
     rgb=np.vstack((np.repeat(colors,36,axis=0),np.repeat(np.column_stack((green,np.full(len(N),180))),3,axis=0)))
     n=np.vstack((np.tile(normals,(len(parts),1)),np.repeat(N,3,axis=0)))
+    # Side parking pockets behind the benches, beyond the playable walk strip.
+    fleet=('BMW E46 Tjunirana','Golf Dvojka','BMW E36 Bavarka','Zastava Yugo')
+    for side in (-1,1):
+        car=vehicles.IDS.index(fleet[(hood+(side+1)//2*3)%len(fleet)])
+        points,_,paint=gl3d.car_arrays(car,(hood+side+5)%12)
+        angle=side*(.21+.04*(hood%3))
+        c,sn=math.cos(angle),math.sin(angle)
+        points=points@np.array([[c,0,sn],[0,1,0],[-sn,0,c]])+[side*6.82,0,-1.03]
+        faces=points.reshape(-1,3,3)
+        normal=np.cross(faces[:,1]-faces[:,0],faces[:,2]-faces[:,0])
+        normal/=np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),.00001)
+        a=np.vstack((a,points))
+        n=np.vstack((n,np.repeat(normal,3,axis=0)))
+        rgb=np.vstack((rgb,np.column_stack((paint[:,:3],np.full(len(paint),212)))))
     model=gl3d.make_model(a,np.zeros((len(a),2)),rgb,n)
     model.materials[0].shader=shader
     return model
-
-
-def rod(a,b,width,color):
-    r.draw_cylinder_ex(V(*a),V(*b),width,width,16,color)
 
 
 # Hand goals in actor space. Four-count gestures return to the same rest pose.
@@ -281,29 +366,6 @@ def freestyle(x,z,beat,kind):
     spin=(360 if kind==1 else -360)*u*u*(3-2*u)
     lift=.32*max(0,1-((u-.5)*3)**2) if kind==2 else 0
     return x-2.12*reach,z+1.05*math.sin(reach*1.83),spin+35*reach,lift
-
-
-def deck(beat,clock):
-    pulse=(1-clock%1)**4
-    r.draw_cube((0,.795,-2.58),1.25,.105,.62,BLACK)
-    for x in (-.325,.325):
-        rod((x,.84,-2.58),(x,.871,-2.58),.257,STEEL)
-        rod((x,.871,-2.58),(x,.88,-2.58),.239,(13,12,18,255))
-        rod((x,.88,-2.58),(x,.884,-2.58),.072,RED if x<0 else GOLD)
-        angle=beat*2.2 if x>0 else 1.8*math.sin(beat*math.tau)
-        rod((x,.885,-2.58),(x+.19*math.cos(angle),.885,-2.58+.19*math.sin(angle)),.005,r.WHITE)
-        rod((x+.18,.92,-2.8),(x+.12,.9,-2.52),.013,STEEL)
-        r.draw_cube((x*3,.32,-2.63),.42,.64,.42,BLACK)
-        for y,radius in ((.22,.16),(.49,.08)):
-            rod((x*3,y,-2.43),(x*3,y,-2.407),radius,STEEL)
-            front=-2.39+.045*pulse
-            rod((x*3,y,-2.407),(x*3,y,front),radius*.86,BLACK)
-            rod((x*3,y,front),(x*3,y,front+.01),radius*(.21+.3*pulse),GOLD)
-            for phase in (clock%1,(clock+.5)%1):
-                r.draw_circle_3d((x*3,y,front+.02+.2*phase),radius*(1+phase*.75),
-                                 UP,0,(87,255,215,round(244*(1-phase))))
-    for i in range(8):
-        r.draw_cube((0,.862,-2.78+i*.055),.071,.024,.038,GOLD if i<4+3*math.sin(beat*6.28) else STEEL)
 
 
 def mural(hood,target):
@@ -376,7 +438,7 @@ class Stage:
         rng=random.Random(242+hood)
         pools={'m':rng.sample(MALE,len(MALE)), 'f':rng.sample(FEMALE,len(FEMALE))}
         self.keys=[pools[sex].pop() for sex in CAST[hood]]+['Skejter']
-        colors=rng.sample(range(6),6)+rng.sample(range(6),2)+[3]
+        colors=rng.sample(range(9),9)
         self.models=[actor(k,self.shader,self.atlas,self.tier,t) for k,t in zip(self.keys,colors)]
         self.world=courtyard(hood,self.shader)
         paint(hood,self.stencil)

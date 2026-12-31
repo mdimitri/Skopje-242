@@ -741,3 +741,11 @@ Three columns squeezed a long comeback into a tiny label. Four direct answers no
 The first rehearsal slowed only the builders to one third. All four now advance the scene one beat per ten musical beats. A platter brake and release mark the edges. Speakers pulse on the original clock. Draw hand goals from independent bags and return to rest between gestures to keep the audience from moving in unison.
 
 Test the sixteen-line bank at night, remove a middle choice, then compare an early hit, a late hit, a rhyme that misses the point and a timeout. Verify that hovering changes neither target nor tempo. In a street market, use the same test for a crowded price list. The timing and input checks run in the sandbox. First-time readers still need to assess legibility.
+
+### Меѓу блокови • Keep the last decision with the player
+
+An Easy tray with twice as many words as the line still overwhelmed new players. Start the sentence and ask for three words from four choices. Help at one third and two thirds of the clock. Medium helps only once. The last choice always belongs to the player. Keep timing on the answer clock so a longer timer or frozen debug session moves the assistance with it.
+
+The song title and writing prompt looked like more answers. Move the title into the performance area and give the grammar key a separate strip. Use the same colour on a tile in both positions. Keep local call-and-response banter separate from the scored verse. Randomly attaching it to a punchline changed the meaning.
+
+Test by waiting until just before expiry without clicking. Check for two, one and zero filled slots by difficulty. Remove an assisted word and check that the same checkpoint never repeats. Repeat with frozen time. The render test also shows a separate prop assembly for future city use. A cooking game could prepare two steps while leaving the player to choose the seasoning.

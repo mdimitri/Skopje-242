@@ -8,14 +8,17 @@ from collections import Counter
 
 ROOT=Path(__file__).resolve().parents[3]
 sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
-from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words, pickups, perform, STORIES, STYLE
+from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words, pickups, GRAMMAR, STORIES, STYLE
 
 
 def answer(b,good=True):
     target=b.best if good else b.close
     if b.mode<2:
         return b.options.index(target)
-    for part in words(target) if b.mode==2 else target.split('\n'):
+    chunks=words(target)[len(b.prefix):] if b.mode==2 else target.split('\n')
+    if b.prefix and not good:
+        chunks=words(b.best)[-3:-1]
+    for part in chunks:
         i=next(i for i,s in enumerate(b.options) if s==part and i not in b.used)
         b.toggle(i)
         b.toggle(i)
@@ -30,11 +33,11 @@ def rules():
     for h in range(len(CREWS)):
         local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
         for d in range(3):
-            variants=[perform(pair,row) for row in local for pair in pickups(h,d)]
-            assert all(len(set(column))>=20*20 for column in zip(*variants))
-            for call,best,near in variants:
+            assert len(pickups(h,d))==32
+            for call,best,near in local:
                 assert words(best)!=words(near)
-                assert sum((Counter(words(best))|Counter(words(near))).values())<=2*len(words(best))
+                assert len(words(best))>=4
+                assert not (set(words(best)+words(near))-GRAMMAR.keys()), (best,near)
             for mode in range(4):
                 b=Battle(h,d,mode,random.Random(42))
                 for j in range(b.rounds):
@@ -51,9 +54,12 @@ def rules():
                     b=Battle(i//5,d,mode,random.Random(seed),first=i)
                     assert len(set(b.deck))==2 and len(b.script)==16
                     if mode!=2:
-                        assert len(set(b.options))==len(b.options)==(4 if mode<2 else 12+2*d)
+                        assert len(set(b.options))==len(b.options)==(4 if mode<2 else (8,14,16)[d])
+                    elif d==0:
+                        assert len(b.options)==4 and b.limit==48
+                        assert words(b.best)[:-3]==b.prefix
                     else:
-                        assert len(b.options)==round((2+.5*d)*len(words(b.best))), (b.best,b.close,len(b.options))
+                        assert len(b.options)>=(1+d)*len(words(b.best)), (b.best,b.close,len(b.options))
                         assert len(b.options)<=42
                         assert Counter(words(b.best))<=Counter(b.options)
                     assert b.choose(answer(b),0)['points']==120
@@ -76,6 +82,28 @@ def rules():
                     else:
                         b.toggle(0)
                         assert b.choose(0,0)['points']==0 or mode==3
+    for h in range(len(CREWS)):
+        b=Battle(h,0,2,random.Random(h))
+        for j in range(b.rounds):
+            assert b.prefix and not b.assist(15.99)
+            assert b.assist(16) and len(b.used)==1
+            assert b.assist(32) and len(b.used)==2
+            assert not b.assist(47.99) and not b.locked
+            assert [b.options[i] for i in b.used]==words(b.best)[-3:-1]
+            b.toggle(b.used[-1])
+            assert not b.assist(43) and len(b.used)==1
+            b.assisted=0
+            b.assist(43)
+            b.toggle(next(i for i,w in enumerate(b.options) if w==words(b.best)[-1] and i not in b.used))
+            assert b.choose(0,44)['quality']==2
+            if j+1<b.rounds:
+                b.next()
+    for d in (1,2):
+        b=Battle(0,d,2,random.Random(42))
+        assert not b.assist(.3*b.limit)
+        assert b.assist(.34*b.limit)==(d==1)
+        assert not b.assist(.98*b.limit)
+        assert [b.options[i] for i in b.used]==words(b.best)[:2-d]
     print('Rules passed')
 
 
@@ -129,6 +157,17 @@ def render():
     r.set_config_flags(r.FLAG_WINDOW_HIDDEN|r.FLAG_MSAA_4X_HINT)
     r.init_window(1280,720,'Rap QC')
     font.load()
+    from sandboxes.activities.rap import street
+    prop=street.build(0)
+    r.begin_drawing()
+    r.clear_background(r.DARKGRAY)
+    r.begin_mode_3d(r.Camera3D((2,2,4),(0,.55,-1.6),(0,1,0),53,0))
+    street.draw(prop,(0,0,0),-.18,8.15)
+    r.end_mode_3d()
+    r.rl_draw_render_batch_active()
+    r.take_screenshot('tmp/rap-street.png')
+    r.end_drawing()
+    r.unload_model(prop)
     random.seed(242)
     with TemporaryDirectory() as temp:
         path=Path(temp)/'shelf.json'
@@ -149,6 +188,24 @@ def render():
         assert all(len(game.audio.data[f'box{i}'])==240000 for i in range(10))
         assert all(game.audio.data[f'cut{i}'].any() for i in range(11))
         frame('approach')
+        for seed in range(3):
+            game.opening(random.Random(seed))
+            assert game.z<=2.6 and game.bar%4 and game.motion
+            frame('opening'+str(seed))
+        game.hood=game.bar=game.stage.angle=0
+        game.stage.night=False
+        game.rival=0
+        game.mode=2
+        game.start()
+        game.tick(8)
+        frame('assist0')
+        for j in (1,2):
+            game.tick(11.25)
+            assert len(game.b.used)==j
+            frame()
+            time.sleep(.21)
+            frame('assist'+str(j))
+        game.state='walk'
         game.state='watch'
         for tick in (8,21,34,47,274,310,356):
             game.motion=game.beat=tick/30
@@ -189,7 +246,7 @@ def render():
                 assert game.state=='answer'
                 frame('play'+str(i) if j==0 else None)
                 if j==0:
-                    game.tick(100)
+                    game.tick(game.b.limit*60/game.b.bpm+1)
                 else:
                     game.act(('commit',answer(game.b,j!=2)))
                 assert game.state=='reply'
