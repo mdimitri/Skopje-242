@@ -11,7 +11,8 @@ GAMES = {"ajvar": ("Сезона на ајвар", "sandboxes.activities.ajvar.s
          "carwash": ("Автоперална", "sandboxes.activities.carwash"),
          "vulcanizer": ("Вулканизер", "sandboxes.activities.vulcanizer"),
          "fishing": ("Риболов", "sandboxes.activities.fishing"),
-         "pigeon": ("Гулаб", "sandboxes.activities.pigeon.game")}
+         "pigeon": ("Гулаб", "sandboxes.activities.pigeon.game"),
+         "rap": ("Меѓу блокови • Рап дуел", "sandboxes.activities.rap.game")}
 INK = (35, 29, 26, 255)
 PAPER = (255, 239, 204, 255)
 GOLD = (246, 181, 73, 255)
@@ -140,18 +141,20 @@ def settings(aud=None):
     return going
 
 
+def game_rect(i):
+    return 125, 210+58*i, 424, 46
+
+
 def panel(ui, error, games, choice):
-    row = min(77, 308//(len(games)-1))
     rl.draw_rectangle_gradient_v(0, 0, 1280, 720, (23, 45, 40, 255), INK)
-    text("СКОПЈЕ 242    /    СЛОБОДНА ИГРА", 95, 78, 20, GOLD, True)
-    text("МИНИ ИГРИЦИ", 90, 110, 82, MILK, "cond", 530)
-    text("Избери мини-игра", 95, 231, 29, PAPER, True)
+    text("СКОПЈЕ 242    /    СЛОБОДНА ИГРА", 125, 78, 20, GOLD, True)
+    text("МИНИ ИГРИЦИ", 122, 108, 61, MILK, "cond", 530)
     pick = None
     for i, key in enumerate(games):
-        if ui.button(96, 296+row*i, 505, row-9, GAMES[key][0], RED if i == choice else GREEN):
+        if ui.button(*game_rect(i), GAMES[key][0], RED if i == choice else GREEN):
             pick = key
-    box(665, 100, 515, 460, PAPER)
-    text("Пробна игра", 706, 144, 40, RED, "cond")
+    box(609, 161, 545, 385, PAPER)
+    text("Пробна игра", 644, 185, 36, RED, "cond")
     if games[choice] == "carwash":
         lines = ("Без промени во зачуваната игра.", "Избери кола и боја.", "150 секунди бесплатно",
                  "A / D    Движење околу колата", "Десен клик    Пена     Лев клик    Вода", "Esc    Пауза и мени")
@@ -161,6 +164,9 @@ def panel(ui, error, games, choice):
     elif games[choice] == "fishing":
         lines = ("Избери место и мамка.", "Држи над водата и пушти.", "Чекај да повлече настрана.",
                  "Лев клик    Крени ја трската", "Тркалце    Намотувај", "Десен клик    Попушти")
+    elif games[choice] == "rap":
+        lines = ("Пробен двор со 13 маала.", "Q / E    Смени маало", "W    Пријди до екипата",
+                 "E    Гледај    U    Рапувај", "Избери противник и врати рима.", "Нема локации во градот.")
     elif games[choice] == "pigeon":
         lines = ("Разбуди се на покрив како скопски гулаб.", "Избери маало и полетај.", "Space    скок, држи за лет",
                  "Глувче    глава, W A S D    движење", "Shift    нуркање, S    слетување", "Без промени во зачуваната игра.")
@@ -169,10 +175,10 @@ def panel(ui, error, games, choice):
                  "F1 – F6    Пробај одделна фаза", "F7    Следна пробна серија",
                  "F8    Дијагностика и мерења", "Esc    Назад")
     for i, line in enumerate(lines):
-        text(line, 706, 227+45*i, 21, INK, i == 2, 448)
+        text(line, 644, 250+43*i, 21, INK, i == 2, 448)
     if error:
-        text(error, 92, 586, 19, GOLD, True, 1100)
-    if ui.button(96, 620, 220, 48, "Назад", RED):
+        text(error, 125, 558, 18, GOLD, True, 1100)
+    if ui.button(125, 600, 160, 42, "Назад", RED):
         return "back"
     return pick
 
@@ -184,17 +190,24 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
     shelf = {} if qc else sim.sandbox_data
     games = list(GAMES)
     choice = games.index(key) if key else 0
-    row = min(77, 308//(len(games)-1))
     scene = None
     error = ""
     first = True
+    resume_music = False
     grabbed = rl.is_cursor_hidden()
     present.off()
     rl.enable_cursor()
     font.clear_latch()
     try:
         while not rl.window_should_close():
-            if music:
+            if music and key == "rap":
+                if music.ok and not music.paused and not music.stopped and music.snd is not None:
+                    music.toggle()
+                    resume_music = True
+            elif music:
+                if resume_music:
+                    music.toggle()
+                    resume_music = False
                 music.update()
             if aud:
                 aud.update(paused=True)
@@ -234,7 +247,7 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
                     choice = (choice+rl.is_key_pressed(rl.KEY_DOWN)-rl.is_key_pressed(rl.KEY_UP)) % len(games)
                     if rl.get_mouse_delta().x or rl.get_mouse_delta().y or ui.click:
                         for i in range(len(games)):
-                            if ui.hit(96, 296+row*i, 505, row-9):
+                            if ui.hit(*game_rect(i)):
                                 choice = i
                     selected = panel(ui, error, games, choice)
                     if selected == "back" or rl.is_key_pressed(rl.KEY_ESCAPE):
@@ -274,6 +287,8 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
     finally:
         if scene:
             scene.close()
+        if resume_music:
+            music.toggle()
         if grabbed:
             rl.disable_cursor()
         font.clear_latch()

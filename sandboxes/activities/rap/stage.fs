@@ -22,6 +22,18 @@ void main(){
     if(mode.x>.5){
         albedo*=texture(texture0,uv).rgb;
     }else{
+        vec2 art=vec2(2.);
+        if(N.y>.9 && p.y<.001) art=(p.xz-vec2(0.,.66))/vec2(2.1,-2.1)+.5;
+        if(N.z>.9 && abs(p.z+4.825)<.014 && abs(p.x)>3.05)
+            art=(vec2(abs(p.x),p.y)-vec2(3.94,.83))/1.66+.5;
+        float chips=hash(floor(st*51.))*.3+hash(floor(st*137.))*.7;
+        if(all(lessThan(abs(art-.5),vec2(.5)))){
+            vec4 tag=texture(texture0,art);
+            albedo=mix(albedo,tag.rgb,tag.a*smoothstep(.15,.43,chips)*.91);
+        }
+        float dirt=hash(floor(st*3.))+hash(floor(st*12.))+chips;
+        albedo*=1.-.37*smoothstep(1.75,2.7,dirt);
+        if(N.y<.3) albedo*=1.-.42*exp(-abs(p.y)*3.5)*dirt*.58;
         float stain=hash(floor(st*6.));
         if(N.y>.9 && p.y<.01){
             vec2 tile=fract(st*vec2(.85,1.7));

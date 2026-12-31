@@ -9,7 +9,8 @@ import font
 import gl3d
 import heromesh as h
 
-from battle import HERE, CREWS
+from sandboxes.activities.rap.paint import paint
+from sandboxes.activities.rap.battle import HERE, CREWS
 
 V = r.Vector3
 UP = V(0,1,0)
@@ -17,8 +18,8 @@ BLACK = (24,23,31,255)
 GOLD = (255,190,65,255)
 RED = (226,61,44,255)
 STEEL = (154,161,165,255)
-MALE = ('Skejter','srednoskolec','navivac','Student','Hipster')
-FEMALE = ('fitka','Muzicharka','Trenerka','Studentka','Navivachka')
+MALE = ('Jogger','Telefonash','Teretana Brat','Influenser','Dostavuvach','bilder','srednoskolec','navivac','Student','Hipster')
+FEMALE = ('fitka','Muzicharka','Trenerka','Studentka','Navivachka','Maratonka','Blogerka','Programerka','Trendseterka','Cvekarka','Mehanicharka')
 # Three MCs, platter, percussion, floor, two regulars
 CAST = ('fmfmffmf','mfmffmmf','fmfmfffm','mfmfmfmm','mfmfmffm','fmfmmfmf','mfmfmffm',
         'fmffmmmf','mfmmfmfm','fmfmfmff','mfmmmffm','fmfmmffm','mfmfmmff')
@@ -33,6 +34,7 @@ def actor(key, shader, atlas, tier, tint):
     skin = np.column_stack((order[:,1],order[:,0],w[:,0]/w.sum(axis=1),m.jaw))
     col = m.rgb.copy()
     col[np.isin(m.materials,['Top','Hood','Hat'])] = PAINT[tint%6]
+    col[np.isin(m.materials,['Legs'])] = [(39,46,62),(61,75,94),(49,47,49),(94,83,66)][tint%4]
     pos = m.pos.copy()
     pants = np.array(m.materials)=='Legs'
     pos[pants,0] *= 1.06
@@ -112,6 +114,92 @@ def courtyard(hood,shader):
             dx=.24*(1 if i%2 else -1)
             for k in range(4):
                 block(x+dx*k,1.93+i*.16+k*.26,-3.6+.2*(i%3-1)*k,.29,.34,.25,(84,62,49))
+    # Low concrete wings carry the crew stencil. Keep the centre clear for the DJ.
+    block(0,1.05,-4.95,6.1,2.1,.24,(101,94,84))
+    for side in (-1,1):
+        block(side*3.94,.83,-4.95,1.77,1.66,.25,(158,145,132))
+        block(side*3.94,1.69,-4.95,1.83,.07,.29,(91,85,81))
+        for _ in range(34):
+            x=side*3.94+rng.uniform(-.82,.82)
+            b=rng.uniform(.04,.61)
+            block(x,1.65-b/2,-4.818,rng.uniform(.012,.08),b,.008,(118,107,93))
+    # Small found objects from the neighbourhood set lists.
+    iron=(55,59,61)
+    wood=(156,102,57)
+    cream=(221,204,163)
+    accent=PAINT[hood%6]
+    for j in range(4):
+        x=(-1 if j%2 else 1)*(1.43+j*.14)
+        block(x,.085,-1.03,.079,.17,.079,accent if j%2 else cream)
+        block(x,.173,-1.03,.082,.009,.082,iron)
+    for j in range(68):
+        x=rng.choice((-1,1))*rng.uniform(1.3,4)
+        block(x,.004,rng.uniform(-2.2,-.4),rng.uniform(.02,.13),.006,.052,rng.choice((cream,iron,wood)))
+    for k in range(2):
+        x=(-1 if k else 1)*3.58
+        z=-1.98
+        if hood==0:  # court
+            block(x,1.25,z,.084,2.5,.084,iron)
+            block(x,2.43,z,1.21,.77,.1,cream)
+            block(x,2.29,z+.06,.57,.39,.04,accent)
+            block(x,2.29,z+.09,.48,.31,.03,cream)
+            for i in range(20):
+                block(x+.22*math.cos(i*.314),2.13,z+.31+.22*math.sin(i*.314),.074,.039,.074,accent)
+        elif hood in (1,5,7,10):
+            # Textbooks, cafe tables, practice amps and barber mirrors.
+            for dx in (-.34,.34):
+                block(x+dx,.34,z,.055,.68,.44,iron)
+            block(x,.70,z,.84,.06,.52,wood)
+            if hood==1:
+                for i in range(7):
+                    block(x+.065*(i%3),.75+i*.055,z,.35,.055,.26,PAINT[i%6])
+            if hood==5:
+                for dx in (-.24,.24):
+                    block(x+dx,.78,z,.12,.1,.12,cream)
+                    block(x+dx,.833,z,.10,.01,.10,iron)
+                block(x,1.46,z,.05,1.46,.05,iron)
+                for i in range(9):
+                    block(x+(i-4)*.26,2.28-.055*abs(i-4),z,.27,.11,1.98,cream if i%2 else accent)
+            if hood==7:
+                block(x,1.07,z,.78,.68,.45,iron)
+                for i in range(14):
+                    block(x,.8+.037*i,z+.23,.71,.014,.02,(106,96,79))
+            if hood==10:
+                block(x,1.24,z,.77,1.01,.1,wood)
+                block(x,1.24,z+.06,.66,.9,.03,(103,148,171),True)
+                for i in range(14):
+                    block(x+.49,.78+i*.077,z,.11,.08,.11,cream if i%2 else PAINT[0])
+        elif hood in (2,4,8,12):  # market, mineral bottles, newsstand, peppers
+            for i in range(3):
+                block(x,.17+.34*i,z,.81,.31,.57,wood if hood!=4 else accent)
+                for j in range(3):
+                    block(x,.08+.34*i+.09*j,z+.29,.74,.02,.02,iron)
+            for i in range(5):
+                for j in range(3):
+                    hgt=(.13,.34,.06,.17)[(2,4,8,12).index(hood)]
+                    block(x+(i-2)*.145,1.01+hgt/2,z+(j-1)*.16,.124,hgt,.127,
+                          {2:(235,166,45),4:(67,144,167),8:cream,12:(195,47,25)}[hood])
+        elif hood==3:
+            for i in range(5):
+                block(x,.13+i*.25,z,.68,.055,.62,iron)
+                block(x,.24+i*.25,z,.11,.19,.61,(145,71,41))
+        elif hood==6:
+            block(x,1.01,z,.086,2.02,.087,iron)
+            block(x,1.74,z,.65,.72,.08,PAINT[1])
+            block(x,1.74,z+.05,.51,.56,.05,cream)
+            for i in range(5):
+                block(x,1.54+i*.09,z+.09,.36,.038,.03,iron)
+        elif hood==9:
+            for dx in (-.53,.53):
+                block(x+dx,.91,z,.062,1.82,.06,iron)
+            for i in range(12):
+                block(x-.49+i*.09,.91,z,.018,1.82,.02,iron)
+                block(x,.07+i*.15,z,1.05,.021,.022,iron)
+        else:
+            for dx in (-.4,0,.4):
+                for d in (-.18,.18):
+                    block(x+dx,.34,z+d,.04,.68,.04,iron)
+                block(x+dx,.68,z,.04,.04,.4,accent)
     # Clusters of small two-sided leaves around the branch tips.
     gen=np.random.default_rng(hood)
     centres=gen.normal(size=(2,22,1,1,3))*(.7,.53,.49)
@@ -170,7 +258,7 @@ def mural(hood,target):
     for dx,dy,col in [(12,19,BLACK),(-6,-4,BLACK),(6,-4,BLACK),(0,8,RED),(0,0,GOLD)]:
         font.draw_text(name,x+dx,116-size*.55+dy,size,col,'cond')
     r.end_texture_mode()
-    pos=np.array([[-3,0,-4.8],[3,0,-4.8],[3,1.5,-4.8],[-3,1.5,-4.8]])
+    pos=np.array([[-3,.60,-4.8],[3,.60,-4.8],[3,2.10,-4.8],[-3,2.10,-4.8]])
     ids=[0,1,2,0,2,3]
     wall=gl3d.make_model(pos[ids],np.array([[0,0],[1,0],[1,1],[0,1]])[ids],np.full((6,4),255))
     gl3d.set_texture(wall,target.texture)
@@ -182,6 +270,7 @@ class Stage:
         self.shader=r.load_shader(str(HERE/'stage.vs'),str(HERE/'stage.fs'))
         self.loc={s:r.get_shader_location(self.shader,s) for s in ('mode','eye','bones')}
         self.atlas=gl3d.ped_atlas(3)
+        self.stencil=r.load_render_texture(768,768)
         self.paint=r.load_render_texture(1024,256)
         self.models=[]
         self.hood=-1
@@ -192,6 +281,16 @@ class Stage:
         self.auto=True
         self.focus=.66
 
+    def close(self):
+        self.pose.cache_clear()
+        if self.models:
+            for model in self.models+[self.world,self.wall]:
+                r.unload_model(model)
+        r.unload_render_texture(self.stencil)
+        r.unload_render_texture(self.paint)
+        r.unload_texture(self.atlas)
+        r.unload_shader(self.shader)
+
     def load(self,hood):
         if self.hood==hood and self.tier==(1 if self.low else 2):
             return
@@ -201,14 +300,14 @@ class Stage:
         self.pose.cache_clear()
         self.hood=hood
         self.tier=1 if self.low else 2
-        count={'m':hood,'f':hood}
-        self.keys=[]
-        for sex in CAST[hood]:
-            self.keys.append((MALE if sex=='m' else FEMALE)[count[sex]%5])
-            count[sex]+=1
-        self.keys.append('Skejter')
-        self.models=[actor(k,self.shader,self.atlas,self.tier,i+hood) for i,k in enumerate(self.keys)]
+        rng=random.Random(242+hood)
+        pools={'m':rng.sample(MALE,len(MALE)), 'f':rng.sample(FEMALE,len(FEMALE))}
+        self.keys=[pools[sex].pop() for sex in CAST[hood]]+['Skejter']
+        colors=rng.sample(range(6),6)+rng.sample(range(6),2)+[3]
+        self.models=[actor(k,self.shader,self.atlas,self.tier,t) for k,t in zip(self.keys,colors)]
         self.world=courtyard(hood,self.shader)
+        paint(hood,self.stencil)
+        gl3d.set_texture(self.world,self.stencil.texture)
         self.wall=mural(hood,self.paint)
 
     def mode(self,body=0,shadow=0,jaw=0):
@@ -223,11 +322,30 @@ class Stage:
         sit=role=='sit'
         dance=role=='dance'
         rap=role in ('mic','box')
-        bounce=(1-c)*(.009 if sit else .026)
+        style=(i+3*self.hood)%5
+        sway=math.sin(phase/2+style)
+        bounce=(1-c)*(.009 if sit else .017+.003*style)
+        if dance:
+            # Eight counts of upright cross steps, then a low kick-out and return.
+            count=(beat+4*(self.hood%4))%16
+            low=max(0,min(1,(count-7)/2,(16-count)/2))
+            low=low**2*(3-2*low)
+            rock=math.sin(math.pi*count)
+            accent=math.sin(math.pi*count/2)
+            side_step=.12+.025*style
+            yaw+=19*rock+12*accent+low*26*sway
         root=np.array([.025*math.sin(phase/2),(.48-g.J['pelvis'][1] if sit else -.025)-bounce,0])
         pose={b:np.eye(3) for b in h.BONES}
         pose['torso']=h._rot(7+4*s if rap else 4+2*s,8*s if rap else 0,3*c)
         pose['head']=h._rot(5*c,8*math.sin(phase*.25),0)
+        if dance:
+            root[0]=.105*rock
+            root[1]-=.34*low+.045*abs(rock)
+            pose['torso']=h._rot(12+6*c-39*low,18*rock,10*accent-14*low)
+            pose['head']=h._rot(4*c+18*low,-14*rock,0)
+        elif not sit:
+            root[0]+=.032*sway
+            pose['torso']=pose['torso']@h._rot(0,7*sway,3*sway)
         W=g.fk(pose,root)
         turn=h._rot(0,yaw)
         displacement=np.array([x,0.,z])
@@ -236,9 +354,8 @@ class Stage:
             a=int(side)
             foot=[a*.155,.113,.28 if sit else .035*a]
             hand=[a*.31,.58,.21]
-            if role=='step':
-                foot=[a*(.17+.12*s),.115+.19*max(0,a*c),a*.22*s]
-                hand=[a*(.34+.1*c),1.04+a*.29*s,.26-a*.13*c]
+            if role=='idle' and style in (1,3):
+                hand=[a*(.22+.08*sway),.86+.09*c,.29]
             if role=='walk':
                 foot=[a*.13,.115+.12*max(0,a*c),a*.19*s]
                 hand=[a*.27,.63,-a*.26*s]
@@ -246,30 +363,31 @@ class Stage:
                 if a<0 or role=='box':
                     hand=mouth+[a*.067,-.083,.116]
                 else:
-                    hand=[.34+.08*c,1.04+.17*s,.33+.09*c]
+                    hand=[.28+.13*sway,1.01+.12*s+.1*math.cos(phase/2+style),.36+.12*c]
             if role=='dj':
                 hand=[a*.3,.94,.46+.09*math.sin(phase*2+a)]
             if sit:
-                hand=[a*.22,.64+.08*s,.32]
+                hand=[a*.22,.66+.07*sway,.32]
+                if style==2 and a>0:
+                    hand=[.25,.95+.12*c,.28]
             if role=='fan' or energy and role=='idle':
                 hand=[a*(.36+.14*s),1.32+.22*c+.14*energy,.18]
+                if i==6:
+                    hand=[a*(.055+.16*(1-c)),1.08+.06*sway,.38]
             if role=='bump':
                 hand=[a*.04,1.0,.51] if a<0 else hand
             if dance:
-                # A rotating shoulder freeze. Scissor legs and brace the floor.
-                foot=[a*(.34+.13*s),.27+.29*a*c,.38*a*s]
-                hand=[a*.42,1.23,-.27]
+                step=max(0,a*rock)
+                reach=max(0,a*accent)
+                cross=(count<4 or count>=12)
+                upright=[a*(.16+(-.24 if cross else side_step)*step),.113+.12*step,.29*step]
+                floor=[a*(.19+.23*reach),.113+.11*reach,.28+.29*reach]
+                foot=np.array(upright)*(1-low)+np.array(floor)*low
+                high=[a*(.43+.17*rock*a),1.02+.25*a*rock,.23-.13*a*accent]
+                brace=[-.37,.095,-.21] if a<0 else [.52,.89+.18*c,.24]
+                hand=np.array(high)*(1-low)+np.array(brace)*low
             g.leg(W,side,foot)
             g.arm(W,side,hand)
-        if dance:
-            turn=h._rot(0,beat*135+27*s)@h._rot(-105+9*c,0,13*s)
-            m=h.model(key,self.tier)
-            # Lowest transformed vertex anchors the spin, including the head and cap.
-            sample=m.faces[True]
-            R=np.stack([turn@W[b][0]@g.rest[b].T for b in h.BONES])
-            T=np.stack([turn@W[b][1]-R[j]@g.J[b] for j,b in enumerate(h.BONES)])
-            mats=m.weight@np.column_stack((R[:,1],T[:,1])).astype('f')
-            displacement[1]=-np.min((np.sum(mats[:,:3]*m.pos,axis=1)+mats[:,3])[sample])+.006
         matrices=np.empty((len(h.BONES),3,4),'f')
         for j,b in enumerate(h.BONES):
             rot=turn@W[b][0]@g.rest[b].T
@@ -279,7 +397,7 @@ class Stage:
 
     def person(self,i,x,z,yaw,role,beat,energy=0):
         rate=12 if self.low else 30
-        frame=round(beat*rate)/rate % (8 if role=='dance' else 4)
+        frame=round(beat*rate)/rate % (16 if role=='dance' else 4)
         matrices,fist,axis=self.pose(i,x,z,yaw,role,frame,energy)
         r.set_shader_value_v(self.shader,self.loc['bones'],r.ffi.cast('void *',r.ffi.from_buffer(matrices)),
                              r.SHADER_UNIFORM_VEC4,3*len(h.BONES))
@@ -288,7 +406,7 @@ class Stage:
         if not self.low:
             self.mode(1,1)
             r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
-        self.mode(1,0,.016*(1+math.sin(beat*math.tau*3.5)) if role in ('mic','box') else 0)
+        self.mode(1,0,.037*self.level if role=='mic' else .014*(1+math.sin(beat*math.tau*3)) if role=='box' else 0)
         r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
         if role=='mic':
             tip=fist+axis
@@ -297,25 +415,28 @@ class Stage:
             r.draw_sphere(V(*tip),.045,STEEL)
             rod(tip-.09*axis,tip+.09*axis,.046,BLACK)
 
-    def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False):
+    def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0):
+        self.level=level
         self.load(hood)
         x,z,moving=player
         approaching=z>2.6
-        angle=self.angle+(.57*math.sin(beat*.118) if self.auto and not approaching else 0)
+        angle=self.angle+(.57*math.sin(motion*.118) if self.auto and not approaching else 0)
         aim=(x*.6,1.05,max(0,z-2.6)) if approaching else (0,self.focus,0)
-        eye=(aim[0]+self.distance*math.sin(angle),2.02,aim[2]+self.distance*math.cos(angle))
+        pulse=(.5+.5*math.cos(beat*math.tau))**5 if self.auto and not approaching else 0
+        kick=pulse*(.5+.5*math.cos(beat*math.pi)**2)*(1.55 if energy else 1)
+        radius=self.distance-.072*kick*(1-focus)-(.24*focus if self.auto else 0)
+        eye=(aim[0]+radius*math.sin(angle),2.02+.019*kick,aim[2]+radius*math.cos(angle))
         r.clear_background((31,42,72,255) if self.night else (157,192,218,255))
         r.begin_mode_3d(r.Camera3D(eye,aim,UP,43,0))
         r.set_shader_value(self.shader,self.loc['eye'],r.ffi.new('float[]',list(eye)),r.SHADER_UNIFORM_VEC3)
         self.mode()
         r.draw_model(self.world,(0,0,0),1,r.WHITE)
         r.draw_model(self.wall,(0,0,0),1,(178,156,141,255) if self.night else r.WHITE)
-        deck(beat)
+        deck(motion)
         seats=[(-2.87,-1.19,12),(2.80,-1.19,-15)]
         # Alternate benches. Only the outgoing and incoming MC move during a change.
-        turn=int(beat//16)
         swap=turn%2
-        u=min(1.,(beat%16)/2) if ambient and turn else 1.
+        u=min(1.,handoff/2) if ambient and turn else 1.
         u=u*u*(3-2*u)
         for i in range(3):
             if ambient:
@@ -326,17 +447,17 @@ class Stage:
                 px=sx+(.94-sx)*weight
                 pz=sz*(1-weight)+(.44 if incoming else -.44)*math.sin(math.pi*weight)
                 pose='sit' if weight<.06 else 'mic' if incoming else 'walk'
-                self.person(i,px,pz,sy+(-65-sy)*weight,pose,beat)
+                self.person(i,px,pz,sy+(-65-sy)*weight,pose,motion)
             elif i==rival:
                 self.person(i,.49 if bump else .94,0,-90 if bump else -65,
-                            'bump' if bump else 'mic' if speaker==i else 'idle',beat,energy)
+                            'bump' if bump else 'mic' if speaker==i else 'idle',motion,energy)
             else:
-                self.person(i,*seats.pop(),'sit',beat+i*.18)
-        self.person(3,0,-3.04,0,'dj',beat)
-        self.person(4,-1.89,-.82,35,'box',beat)
-        self.person(5,2.21,.69,-35,'dance' if beat%32<16 or energy else 'step',beat)
-        self.person(6,-2.61,.22,67,'fan' if energy else 'idle',beat+.14,energy)
-        self.person(7,1.81,-.81,-40,'fan' if energy else 'idle',beat+.32,energy)
+                self.person(i,*seats.pop(),'sit',motion+i*.18)
+        self.person(3,0,-3.04,0,'dj',motion)
+        self.person(4,-1.89,-.82,35,'box',motion)
+        self.person(5,2.21,.69,-35,'dance',motion)
+        self.person(6,-2.61,.22,67,'fan' if energy else 'idle',motion+.14,energy)
+        self.person(7,1.81,-.81,-40,'fan' if energy else 'idle',motion+.32,energy)
         self.person(8,-.49 if bump else x,z,90 if bump else 115 if z==0 else 180,
-                    'bump' if bump else 'walk' if moving else 'mic' if speaker==8 else 'idle',beat)
+                    'bump' if bump else 'walk' if moving else 'mic' if speaker==8 else 'idle',motion)
         r.end_mode_3d()

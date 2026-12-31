@@ -12,6 +12,7 @@ def read(name):
 
 
 TRACKS = [a+b for a,b in zip(read('bars.txt'),read('encores.txt'),strict=True)]
+PARTS = 4
 CREWS = read('crews.txt')
 HOOKS = read('hooks.txt')
 TEMPO = (86, 96, 108)
@@ -20,12 +21,12 @@ MODES = ('Врати стих', 'Врати строфа', 'Сложи стих'
 
 
 def words(s):
-    return re.findall('[а-яѓќѕљњџјѝ]+', s.lower())
+    return re.findall('[а-яѓќѕљњџјѝѐ]+', s.lower())
 
 
 def lines(track, part):
     row = TRACKS[track]
-    return [row[1+3*i:4+3*i] for i in (part, (part+1)%3)]
+    return [row[1+3*i:4+3*i] for i in (part, (part+1)%PARTS)]
 
 
 class Battle:
@@ -46,13 +47,13 @@ class Battle:
 
     def next(self):
         track = self.deck[len(self.log)]
-        part = self.rng.randrange(3)
+        part = self.rng.randrange(PARTS)
         self.title = TRACKS[track][0]
         rows = lines(track, part)
         if self.mode == 3:
             second = self.deck[6+len(self.log)]
             self.title += ' × '+TRACKS[second][0]
-            rows += lines(second, self.rng.randrange(3))
+            rows += lines(second, self.rng.randrange(PARTS))
         elif self.mode != 1:
             rows = rows[:1]
         self.call, self.best, self.close = ['\n'.join(col) for col in zip(*rows)]
@@ -61,6 +62,14 @@ class Battle:
         self.used = []
         pool = [i for i in range(len(TRACKS)) if i//5 != track//5 and i not in self.deck]
         self.rng.shuffle(pool)
+        # On harder levels the unrelated bars echo the ending of the target.
+        # Rank a shuffled pool so ties still vary between visits.
+        if self.rival and self.mode!=2:
+            ending = words(self.best)[-1]
+            def echo(i):
+                word = words(lines(i,part)[1 if self.mode==1 else 0][1])[-1]
+                return sum(word[-n:]==ending[-n:] for n in range(1,1+self.rival))
+            pool.sort(key=echo,reverse=True)
         if self.mode < 2:
             self.options = [self.best, self.close]
             for i in pool[:2]:
@@ -69,10 +78,10 @@ class Battle:
             good, fair = words(self.best), words(self.close)
             self.options = list((Counter(good) | Counter(fair)).elements())
             spare = [w for i in pool for w in words(TRACKS[i][2]) if w not in self.options]
-            self.options += spare[:max(0, round(2.4*len(good))-len(self.options))]
+            self.options += spare[:max(0, round((2+.5*self.rival)*len(good))-len(self.options))]
         else:
             self.options = [s for r in rows for s in r[1:]]
-            self.options += [TRACKS[i][2] for i in pool[:4 if self.rival == 0 else 8]]
+            self.options += [lines(i,part)[0][1] for i in pool[:4+2*self.rival]]
         self.rng.shuffle(self.options)
 
     def toggle(self, i):
@@ -80,7 +89,7 @@ class Battle:
             return
         if i in self.used:
             self.used.remove(i)
-        elif self.mode == 2 or len(self.used) < 4:
+        elif len(self.used) < (max(len(words(self.best)),len(words(self.close))) if self.mode==2 else 4):
             self.used.append(i)
 
     def choose(self, index, beats):

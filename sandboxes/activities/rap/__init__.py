@@ -1,0 +1,1 @@
+"""Standalone Skopje courtyard rehearsal."""

@@ -6,7 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from collections import Counter
 
-from battle import Battle, TRACKS, HOOKS, CREWS, words
+ROOT=Path(__file__).resolve().parents[3]
+sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
+from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words
 
 
 def answer(b,good=True):
@@ -26,16 +28,16 @@ def rules():
     assert all(len(s)==2 for s in HOOKS)
     assert all(len(s)==9 for s in CREWS)
     for i,row in enumerate(TRACKS):
-        assert len(row)==10 and len(set(row))==10
+        assert len(row)==13 and len(set(row))==13
         for mode in range(4):
             for d in range(3):
                 for seed in range(4):
                     b=Battle(i//5,d,mode,random.Random(seed),first=i)
                     assert len(set(b.deck))==12
                     if mode!=2:
-                        assert len(set(b.options))==len(b.options)==(4 if mode<2 else 12 if not d else 16)
+                        assert len(set(b.options))==len(b.options)==(4 if mode<2 else 12+2*d)
                     else:
-                        assert 2<=len(b.options)/len(words(b.best))<=3, (b.best,b.close,len(b.options))
+                        assert len(b.options)==round((2+.5*d)*len(words(b.best))), (b.best,b.close,len(b.options))
                         assert len(b.options)<=30
                         assert Counter(words(b.best))<=Counter(b.options)
                     assert b.choose(answer(b),0)['points']==120
@@ -59,10 +61,48 @@ def rules():
     print('Rules passed')
 
 
+def clocks():
+    import numpy as np
+    from sandboxes.activities.rap.mix import Take
+    from sandboxes.activities.rap.game import Game
+    from sandboxes.activities.rap.battle import TEMPO
+    for bpm in TEMPO:
+        step=bpm/96
+        voice=Take(2,117)
+        voice.lines=[np.ones(32003),np.ones(500)]
+        position=117
+        starts=[]
+        for _ in range(240):
+            t=position+np.arange(512)*step
+            out=np.zeros(512)
+            before=voice.offset
+            voice.render(t,out)
+            if not before and out.any():
+                starts.append(t[np.flatnonzero(out)[0]])
+            position+=512*step
+            if voice.done:
+                break
+        assert len(starts)==2 and all(x%30000<step+.00001 for x in starts), starts
+    g=Game.__new__(Game)
+    g.motion=g.focus_mix=g.beat=0.
+    g.state='answer'
+    g.mode=2
+    for i in range(100):
+        g.beat+=.05
+        g.advance_scene(.05)
+    assert abs(g.motion-5/3)<1e-6
+    g.state='reply'
+    for i in range(60):
+        g.beat+=.05
+        g.advance_scene(.05)
+    assert abs(g.beat-g.motion-round(g.beat-g.motion))<1e-6
+    print('Clocks passed')
+
+
 def render():
-    from game import Game, r, font
-    from stage import FEMALE, MALE
-    from mix import speaker, speech
+    from sandboxes.activities.rap.game import Game, r, font
+    from sandboxes.activities.rap.stage import FEMALE, MALE
+    from sandboxes.activities.rap.mix import speaker, speech
     for model in FEMALE+MALE:
         assert speech.profile(speaker(model,'mc'))['g']==('f' if model in FEMALE else 'm'), model
     import numpy as np
@@ -73,6 +113,7 @@ def render():
     with TemporaryDirectory() as temp:
         path=Path(temp)/'shelf.json'
         game=Game(path)
+        game.debug=False
         game.audio.mute=True
 
         def frame(name=None):
@@ -112,13 +153,16 @@ def render():
             game.tick(.55)
             frame('end' if i==0 else None)
         game.audio.close()
+        game.stage.close()
         game=Game(path)
+        game.debug=False
         game.audio.mute=True
         assert len(game.tapes)==13
         game.act(('replay',0))
         for _ in range(6):
             frame()
-            game.tick(10)
+            game.tick(5)
+            game.tick(5)
         assert game.state=='shelf'
         game.act(('state','watch'))
         for low in (False,True):
@@ -137,10 +181,59 @@ def render():
                     frame(f'angle{low}{j}')
             print('low',low,'ms p50 p95',np.percentile(samples,[50,95]))
         game.audio.close()
+        game.stage.close()
+    # Exercise the picker and reversible tile clicks through the host adapter.
+    from sandboxes.runtime.manager import Canvas, GAMES, panel, game_rect
+    from sandboxes.activities.rap.game import Scene
+    ui=Canvas()
+    ui.click=True
+    x,y,w,h=game_rect(list(GAMES).index('rap'))
+    assert y+h<600
+    ui.x,ui.y=x+20,y+20
+    r.begin_drawing()
+    assert panel(ui,'',list(GAMES),0)=='rap'
+    r.rl_draw_render_batch_active()
+    r.take_screenshot('tmp/rap-picker.png')
+    r.end_drawing()
+    from unittest.mock import patch
+    with patch.dict('os.environ',SK242_INSPECT='1'):
+        scene=Scene(None,None,'',1)
+    scene.prepare(.6)
+    scene.audio.mute=True
+    def host(x=-1,y=-1):
+        ui.x,ui.y=x,y
+        r.begin_drawing()
+        r.begin_mode_2d(ui.camera)
+        assert scene.frame(ui,.01)
+        r.end_mode_2d()
+        r.end_drawing()
+    for scene.mode in range(4):
+        scene.start()
+        scene.tick(8)
+        scene.tick(120)
+        assert scene.state=='answer' and scene.elapsed==0
+        host()
+        if scene.mode<2:
+            scene.commit(0)
+            assert scene.state=='reply'
+            continue
+        scene.start()
+        scene.tick(8)
+        host()
+        for i in (0,1,2):
+            (x,y,w),_,_=scene.positions[i]
+            host(x+w/2,y+10)
+        host()
+        assert scene.b.used==[0,1,2]
+        (x,y,w),_,_=scene.positions[1]
+        host(x+w/2,y+10)
+        assert scene.b.used==[0,2] and scene.elapsed==0
+    scene.close()
     r.close_window()
 
 
 if __name__=='__main__':
     rules()
+    clocks()
     if '--render' in sys.argv:
         render()

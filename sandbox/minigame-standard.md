@@ -723,3 +723,11 @@ A request to assemble a verse turned into two different gestures. The player wan
 **A proposal for a cooking game.** Offer individual ingredients for one sauce and finished dishes for a dinner. Ask for two onions in one recipe, remove the first and check that the second stays in the pan.
 
 **Concrete test.** In sandboxes/activities/rap/test_rap.py, compare an immediate answer with the same quality just before expiry. Commit again and check for a single score. Time out, recover and reopen the saved set. The rendered rehearsal checks all thirteen crews. Long sessions with first-time players and the musical phrasing of the synthetic voices still need human review.
+
+### Меѓу блокови • Keep the beat while the player builds
+
+The large choice board hid the performers and a selected word could be hard to find again. Keep each bubble tied to its source slot. Let a click on the composed answer send just that piece back. Keep the current call above the tray with earlier lines smaller and dimmer.
+
+In both builders the courtyard moves at one third speed while the beat and countdown continue. On submission recover only the fractional beat so the dancer never races through a missed routine. In a cooking game the same separation could slow the crowd during plating while the kitchen clock keeps running.
+
+Test both builders through the picker. Choose three pieces, remove the middle one and verify the outer two stay in order. Compare five musical beats with five thirds of a dance beat, submit and check the phase after three more beats. With the inspector enabled wait two minutes on each prompt and check that manual choices still work. These checks cover timing and selection. Whether the effect makes reading easier still needs player review.
