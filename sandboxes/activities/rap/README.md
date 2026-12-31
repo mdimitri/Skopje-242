@@ -82,3 +82,16 @@ From the results or P → Мои снимки, press X to export the chosen repl
 Read each exchange aloud in order. Cover the last word of both replies. The winner should still answer the setup. The near miss can keep the sound or object while missing the joke. In Кисела Вода the wedding envelope paid for fuel. Saying the van runs on petrol gets the rhyme and loses the point. Keep the warmup set separate so a spectator cannot hear the winning exchange in advance.
 
 Use the [artist studies](../../../docs/mk%20rap%20rulebook.md), [listening notes](../../../docs/mk%20rap%20alamanac.md) and [local vocabulary](../../../docs/Skopje_slang_bible.txt) as writing references. Word and vowel counts help check room for a breath. They cannot establish who would say a line. The 504 triples, 90 two-line hooks and 380 two-line warmups contain 2,452 lyric fields. Crowd reactions are counted separately. Run test_rap.py with --render after changing the banks or grammar.txt.
+
+## Underground revision
+
+The shared banks use explicit Macedonian street language. There is no separate clean version. Read the exchange as two people trying to catch each other out. A specific detail can hit harder than a swear word. Keep the delivery of the wrong answer convincing. In Ѓорче the goalkeeper catches a bus, then brings the wrong bag. The breakfast joke only works after the crowd learns what was inside.
+
+The following are readings of linked transcriptions. Use them as craft references and keep the game text original.
+
+* [Да Џака Накот](https://lyrics.az/da-dzaka-nakot/-/ke-se-najdeme-na-polpat.html) challenges the gap between what someone claims and gives. [Пука Козметика](https://lirik.web.id/p/puka-kozmetika/lirik-lagu-puka-kozmetika-dzingl/) cuts down a pose with everyday details. In the parking exchange the opponent claims a throne. The driver offers to park in his lap.
+* [Блажеј СТР2](https://lyrics.az/amp/blazhej-str2/-/ova-e-rap.html) places similar sounds close together. [Тони Зен](https://lyrics.az/toni-zen/-/ba%2A%2A.html) repeats a physical command. Hear the difference between the coins as an orchestra and the bench ordering a driver to rev the engine.
+* [Tonyo San](https://lyrics.az/tonyo-san/-/sivilo.html) brings the cost of making music into the verse. [LD Pistolero](https://ldpistol.blogspot.com/) makes the cost of space visible through a family routine. Test Железара’s overtime against the students sharing one bed in shifts.
+* [Легијата](https://lyrics.az/legijata/-/legijata-sum-bil.html) lets different speakers own their memories. [Страјк](https://lyrics.az/strajk/-/nemoj.html) leaves space for a difficult admission. Let Ченто miss the absent friends before the crew imitates the engine.
+
+When changing a song or framing story, check topics.txt. The track rows come first, followed by the crew rows for prologues and endings. For example, Ново Лисиче is both a song and a crew. The florist story has gossip and romance. The song has navigation and travel. Other crews’ answers with shared subjects stay out of that draw. Rhyme ranking runs afterwards. Test the wrong, partial and winning choices in the same scene.

@@ -27,7 +27,7 @@ def answer(b,good=True):
 
 
 def rules():
-    from sandboxes.activities.rap.battle import VERDICTS
+    from sandboxes.activities.rap.battle import VERDICTS, TOPICS, distractors, read
     from sandboxes.activities.rap.locations import SITES
     from sandboxes.activities.rap.stage import MOVES,STEPS
     assert len(SITES)==len(CREWS)==18
@@ -41,6 +41,13 @@ def rules():
              for mc in range(3) for pair in pickups(h,mc)}
     assert len(warmups)==20+len(CREWS)*(8+3*4)
     assert warmups.isdisjoint(tuple(words(' '.join(hook))) for hook in HOOKS)
+    assert [name for name,tags in read('topics.txt')]==[r[0] for r in TRACKS+CREWS]
+    for i in range(len(TRACKS)):
+        for start in range(0,16,4):
+            title=i if 4<=start<12 else len(TRACKS)+i//5
+            pool=distractors(i//5,i,start)
+            assert len(pool)>=8 and TOPICS[title]
+            assert all(j//5!=i//5 and TOPICS[title].isdisjoint(TOPICS[j]) for j in pool)
     replies=set()
     for h in range(len(CREWS)):
         local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
@@ -53,7 +60,7 @@ def rules():
         for d in range(3):
             assert len(pickups(h,d))==32
             for call,best,near in local:
-                assert words(best)!=words(near)
+                assert set(words(near))-set(words(best)), (best,near)
                 assert len(words(best))>=4
                 assert not (set(words(best)+words(near))-GRAMMAR.keys()), (best,near)
             for mode in range(4):
