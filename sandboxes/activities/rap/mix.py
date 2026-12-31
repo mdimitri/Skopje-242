@@ -65,13 +65,17 @@ class Take:
         return min(1.,float(np.mean(np.abs(chunk)))*11)
 
 
+def track_name(style):
+    return ('soul','trap','funk','jazz')[style] if style<4 else 'beat'+str(style-4)
+
+
 class Mix:
-    def __init__(self):
+    def __init__(self,street_style=None):
         self.bpm=96
-        self.style=0
+        self.style=street_style or 0
         self.mute=self.pause=False
         self.gain=.6
-        self.master=1.
+        self.master=1. if street_style is None else 0.
         self.position=0.
         self.events=[]
         self.last_cue={}
@@ -84,7 +88,9 @@ class Mix:
         self.phrase=None
         self.take=None
         self.level=0.
-        self.data={p.stem:decode(p) for p in HERE.glob('*.ogg')}
+        self.data={p.stem:decode(p) for p in HERE.glob('*.ogg')
+                   if street_style is None or p.stem==track_name(self.style)
+                   or p.stem.startswith(('box','mouth','cut','crowd','woo','wow'))}
         self.ui_sounds=dict(menu='tap',pick='pop',undo='drop',brake='stop',release='rise',
                             auto='flip',second='auto',hood='spray',mode='ping',rival='flick',select='switch',
                             page='shuffle',replay='rewind',go='bass',beat='chirp',help='can',
@@ -163,7 +169,7 @@ class Mix:
         t=self.position+np.arange(count)*speed
         self.position+=count*speed
         style=self.style
-        track=('soul','trap','funk','jazz')[style] if style<4 else 'beat'+str(style-4)
+        track=track_name(style)
         music=self.data[track]
         # Ride the actual record backwards and forwards on the last beat of a phrase.
         beat=t/30000

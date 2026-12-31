@@ -1,17 +1,17 @@
-# Меѓу блокови • standalone rehearsal
+# Меѓу блокови • city circles and standalone rehearsal
 
-Open МИНИ ИГРИЦИ → Меѓу блокови • Рап дуел or run rap.bat after normal setup. This practice scene has no placements in the live city. Launch runDebug.bat sandbox rap for a frozen answer clock (БЕЗ РОК). The beat, selection and manual submission keep working.
+Open МИНИ ИГРИЦИ → Меѓу блокови • Рап дуел or run rap.bat after normal setup. Resize or maximise the standalone window, or toggle borderless fullscreen with F11 or Alt+Enter. In solo play open Активности → Рап дуел on the map. Walk up to a pink microphone and press U to watch, then U to choose an opponent. Launch runDebug.bat sandbox rap for a frozen answer clock (БЕЗ РОК). The beat, selection and manual submission keep working.
 
-I stopped because a beat bounced between the balconies. I stayed to hear the bench quote my own line back. A standalone launch starts mid-set. Hood, beat, view, time of day, voice and dance phrase can vary. The crew keeps trading lines if you walk away. Keep the circle out of roads, stairwells and midnight bedroom windows on the eventual city pass.
+I stopped because a beat bounced between the balconies. I stayed to hear the bench quote my own line back. A standalone launch starts mid-set. Hood, beat, view, time of day, voice and dance phrase can vary. The crew keeps trading lines if you walk away.
 
 The right hand brings up the mic, the left marks the beat. Press once on a reply or its number. Holding, dragging or releasing earns nothing extra. Let the lens drift, freeze it or orbit by hand. “Ај од клупа на микрофон!” Watch for the last word as the bar runs down. “Фати ја римата, темата ја имаш.” A bus answer in a love song earns a groan. Answer the next one cleanly for “Ете те, се врати побрзо од петка!” Leave space for the instrumental after each exchange. A quick perfect answer earns extra points.
 
-Prove one miss and recovery before expanding the deck. Carry the exact choices to a local mixtape, replay it and compare with a second run. Keep practice and abandoned runs off the tape. Check a fresh launch, muted play, two fast inputs, clock expiry, close and reverse angles, low detail and a returning listener. City placement, strangers' playtests and a full vocal session belong to later review.
+Prove one miss and recovery before expanding the deck. Carry the exact choices to a local mixtape, replay it and compare with a second run. Keep practice and abandoned runs off the tape. Check a fresh launch, muted play, two fast inputs, clock expiry, close and reverse angles, low detail and a returning listener. Independent playtests and a full vocal session belong to later review.
 
 ## Play sheet
 
 - Walk with WASD. Q and E cycle crews, with F replacing E up close. E watches in range. U enters setup, including from watch. Escape backs out. Y confirms abandoning a live set.
-- In setup use 1–3 to pick an MC, 4–7 for the format, F to browse the 65 opening tracks and Enter to start. Hover an MC to audition their look. Only clicking or pressing the number commits. Each set has 16 exchanges in four acts. The local opening leads to two episodes and the local payoff. F can book a guest for the first episode. The other episode stays local. The three answer widths give 16, 8 or 4 decisions.
+- In setup use 1–3 to pick an MC, 4–7 for the format, F to browse the 90 opening tracks and Enter to start. Hover an MC to audition their look. Only clicking or pressing the number commits. Each set has 16 exchanges in four acts. The local opening leads to two episodes and the local payoff. F can book a guest for the first episode. The other episode stays local. The three answer widths give 16, 8 or 4 decisions.
 - Врати стих and Врати строфа take 1–4 or a click. One reply pays off the setup, one stays on topic and two belong elsewhere. Сложи стих on Easy gives you four choices for the last three words. At 16 and 32 of 48 beats it places a word. Play ahead or undo. Two correct positions earn partial credit. Medium fills one word at one third of the limit. Hard stays manual. Сложи строфа deals 8, 14 or 16 lines. Harder opponents favour unrelated bars with matching endings. Fill four ordered slots. Click again to remove a tile, Backspace to undo, Enter to submit. G offers the next word or a rhyme clue.
 - A strong answer earns 80–120, a near miss 34–54. The four-line builder averages the four judgements. Exact wording is required apart from case and punctuation in the builders. A timeout scores zero. Targets scale from 40, 68⅓ and 85 points per decision. T doubles reading time with the same proportional bonus. H pauses for help.
 - B changes the beat. M mutes all, V toggles speech. C toggles camera movement, arrows orbit, wheel zooms, R resets, N toggles night, L changes detail.
@@ -19,13 +19,13 @@ Prove one miss and recovery before expanding the deck. Carry the exact choices t
 
 ## Scope and evidence
 
-13 fictional crews, each with three selectable MCs and five support roles. The 104 names share 21 adapted street looks. The rehearsal varies colour, mural, cast, lyrics and backing across a common courtyard layout. hooks.txt holds 65 two-line openings. bars.txt and encores.txt supply four exchanges per topic with near misses that borrow a rhyme or image while missing the meaning. The ambient set plays a hook and an exchange. Each row of stories.txt supplies a plot exchange. Each group of eight frames the two four-exchange episodes. The short call-and-response pairs from signatures.txt, corners.txt and pickups.txt have their own warm-up turns. A random sentence previously attached to each answer often changed its meaning. Each hood has 20 topic exchanges plus eight story exchanges. Its five local topics can be paired in 20 orders. The complete catalogue has 364 written calls, 364 winning replies and 364 near misses. The 65 watch hooks are separate. grammar.txt assigns one of five display groups to each word form in the answer banks. Homographs can be ambiguous.
+18 fictional crews, each with three selectable MCs and five support roles. The 144 names share 21 adapted street looks. The rehearsal varies colour, mural, cast, lyrics and backing across a common courtyard layout. hooks.txt holds 90 two-line openings. bars.txt and encores.txt supply four exchanges per topic with near misses that borrow a rhyme or image while missing the meaning. The ambient set plays a hook and an exchange. Each row of stories.txt supplies a plot exchange. Each group of eight frames the two four-exchange episodes. The short call-and-response pairs from signatures.txt, corners.txt and pickups.txt have their own warm-up turns. A random sentence previously attached to each answer often changed its meaning. Each crew has 20 topic exchanges plus eight story exchanges. Its five local topics can be paired in 20 orders. The complete catalogue has 504 written calls, 504 winning replies and 504 near misses. The 90 watch hooks are separate. grammar.txt assigns one of five display groups to each word form in the answer banks. Homographs can be ambiguous.
 
 The 40 backing selections include 36 ten-second cuts from six new sessions with percussion arranged on the grid. The mixer cycles 11 vocal percussion loops after 32 beats, rides the record backwards and forwards and layers 11 sampled scratches. Each of six reaction families has ten choices, including edits and layered sounds from shared recordings. The names on B are musical cues. A single recording may carry across cuts. Beat pulses use the music clock. All four answer modes slow scene time to a tenth. A turntable brake and release, drifting specks and a focus badge mark the change. The answer clock keeps running outside debug. C suppresses camera movement and the scoring burst. Cue variety and transition timing still need extended listening. The game speech worker reads the bars, using its usual local fallback when Suze is unavailable. The mixer ducks under the voice and admits each ready line on a beat boundary. Cold loads can leave gaps. Timing individual syllables remains a listening task. V leaves the backing and reactions on.
 
-The [listening guide](listening.md) links to lyric sources for 34 credits. The game uses original lines. The [writing rulebook](../../../docs/mk%20rap%20rulebook.md), [almanac](../../../docs/mk%20rap%20alamanac.md) and [name bank](../../../docs/mk%20rap%20names.md) are authoring references. The optional camera pulse leaves the prompts steady. The meter borrows the idea of a beat reference from [Hi-Fi Rush](https://twinfinite.net/guides/how-to-show-timing-gauge-in-hi-fi-rush/), and the labelled current call draws on the performing voice cue described in [PaRappa](https://www.psu.com/reviews/parappa-the-rapper-review/). Wrist and ankle streaks sample the previous 0.36 dance beats. Only fast segments leave paint. The 13 stencils and props are fictional neighbourhood illustrations.
+The [listening guide](listening.md) links to lyric sources for 34 credits. The game uses original lines. The [writing rulebook](../../../docs/mk%20rap%20rulebook.md), [almanac](../../../docs/mk%20rap%20alamanac.md) and [name bank](../../../docs/mk%20rap%20names.md) are authoring references. The optional camera pulse leaves the prompts steady. The meter borrows the idea of a beat reference from [Hi-Fi Rush](https://twinfinite.net/guides/how-to-show-timing-gauge-in-hi-fi-rush/), and the labelled current call draws on the performing voice cue described in [PaRappa](https://www.psu.com/reviews/parappa-the-rapper-review/). Wrist and ankle streaks sample the previous 0.36 dance beats. Only fast segments leave paint. The 18 stencils and props are fictional neighbourhood illustrations.
 
-Run the game Python on sandboxes/activities/rap/test_rap.py --render from the root with a local tmp folder. Hidden-window tests exercise full sets for all 13 crews, misses, recovery, quality, expiry, duplicate submissions, replay and reload. Check the beat, approach, orbit, hand contact and hints manually. The scene uses the game’s stylised actors and procedural materials. Animation transitions, occasional clipping, exact scratch synchronisation, realistic lighting and extended player retention need review. The live city, original studio vocal performances and full-length recorded songs are outside this build.
+Run the game Python on sandboxes/activities/rap/test_rap.py --render from the root with a local tmp folder. Hidden-window tests exercise full sets for all 18 crews, misses, recovery, quality, expiry, duplicate submissions, replay and reload. Check the beat, approach, orbit, hand contact and hints manually. The scene uses the game’s stylised actors and procedural materials. Animation transitions, occasional clipping, exact scratch synchronisation, realistic lighting and extended player retention need review. Original studio vocal performances and full-length recorded songs are outside this build.
 
 
 ## Writing and motion checks
@@ -36,4 +36,43 @@ Check a gold hover against the lime selection and move off before clicking. Comp
 
 ## City prop preview
 
-street.py supplies two slatted benches, worn plinth, moving platters and pulsing speakers. The isolated preview calls build(hood) once, draws at ground centre with draw(model, at, angle, beat) and unloads the model. Local X runs along the benches. Reserve 3.51 m either side and 3.1 m behind for the hardware, plus clearance for the crew and camera. Parking in rehearsal is decorative and outside this kit. Use existing city parking and verify the site before placement. No city trigger is registered.
+street.py supplies two slatted benches, worn plinth, moving platters and pulsing speakers. The isolated preview calls build(hood) once, draws at ground centre with draw(model, at, angle, beat) and unloads the model. Local X runs along the benches. Reserve the 8.35 × 6.12 m apron plus space for the DJ and approach. The rehearsal cars stay in the practice scene. The city uses its existing parking.
+
+## Solo city locations
+
+The labels use the nearest named street. Coordinates are game metres, east then south. The two guest districts have centres beyond the built map. The scene uses the crew’s practice court after entry. The city arrangement stays outside.
+
+| Crew and nearest street | X | Z |
+| --- | ---: | ---: |
+| Аеродром · Гоце Стојчевски Амбарче | 3651.7 | 1879.3 |
+| Карпош · Илинден | -2625.6 | -1246.0 |
+| Чаир · Панче Неделковски | 1277.1 | -1622.2 |
+| Железара · Филип Филиповиќ | 2668.1 | -1513.6 |
+| Кисела Вода · Борис Трајковски | 2894.3 | 2899.9 |
+| Дебар Маало · Орце Николов | -624.0 | -490.2 |
+| Ѓорче Петров · Шидска | -5594.2 | -1181.6 |
+| Тафталиџе · Букурешка | -2554.8 | -328.1 |
+| Центар · Димитрие Чуповски | 183.8 | 346.8 |
+| Ново Лисиче · Видое Смилевски-Бато | 4022.5 | 1427.5 |
+| Ченто • гости во Гази Баба · Палмиро Тољати | 5804.8 | -519.7 |
+| Влае · Францe Прешерн | -4237.1 | -1330.0 |
+| Драчево • гости во Горно Лисиче · Лисец | 4885.1 | 3545.2 |
+| Аеродром · Стар · Пандил Шишков | 2061.0 | 1303.8 |
+| Аеродром · Јане · Булевар Јане Сандански | 3153.6 | 1415.6 |
+| Кисела Вода · Татарчев · Христо Татарчев | 1741.5 | 2929.9 |
+| Чаир · Кемал · Кемал Сејфула | 1236.6 | -2000.1 |
+| Хром · Кичевска | -4785.9 | -399.4 |
+
+The sites were selected against local road widths, building footprints, parked cars, solid props, nearby paths, terrain and water. Test by approaching within 5.4 m on foot at street level. Walk away or open another activity to check sound stops. An active wanted level blocks entry. Compare the books in Карпош with the coffee tables in Дебар Маало. Verify these sites after city rebuilds. The guest choices use the east edge for Ченто and Горно Лисиче for Драчево.
+
+## Performance
+
+Camera movement follows the live turn over 0.86 beats. C or manual rotation disables it. A writer traces tags on the wall or pavement. On some corners a handler cues a dog to sit and raise a paw. The dancer draws four moves at a time without replacement from 24 variations. These are stylised interpretations. Each four-count returns through a shared stance. The repertoire is
+
+Indian step, Side rock, Double kick, Two step, Knee pop, Cross rock, Kick ball change, Back rock, Heel dig, Quick shuffle, Salsa back, Double cross, Knee switch, Out step, Criss cross, Front kick, Six step, CC kick, Coffee grinder, Kick through, ZULU spin, Baby sweep, Scissors, Crab freeze.
+
+Test a quick hit, miss, comeback, partial rhyme and timeout. The verdict pops at centre and settles next to the points. Each outcome has twelve variants including a separate fast-hit group. A short audience response follows the vocal over the continuing beat. Backspace removes the last tile. Clicking an earlier one removes only that tile.
+
+## Replay
+
+From the results or P → Мои снимки, press X to export the chosen replay to rap battles in the game folder. ESC cancels. Video uses the Windows Media Foundation writer from tools/promo/mp4.py, H.264 at 1280 × 720 and 24 fps with 48 kHz AAC. The game regenerates performances from the saved words, result, beat and crew. It honours M and V. It does not record desktop audio, microphone input or time spent deciding. Check a cancelled export, a second export and playback with audio.

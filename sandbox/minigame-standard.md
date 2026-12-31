@@ -749,3 +749,13 @@ An Easy tray with twice as many words as the line still overwhelmed new players.
 The song title and writing prompt looked like more answers. Move the title into the performance area and give the grammar key a separate strip. Use the same colour on a tile in both positions. Keep local call-and-response banter separate from the scored verse. Randomly attaching it to a punchline changed the meaning.
 
 Test by waiting until just before expiry without clicking. Check for two, one and zero filled slots by difficulty. Remove an assisted word and check that the same checkpoint never repeats. Repeat with frozen time. The render test also shows a separate prop assembly for future city use. A cooking game could prepare two steps while leaving the player to choose the seasoning.
+
+### Меѓу блокови • Let the audience answer
+
+An instant cheer fought the last syllable. Wait for the voice to finish and give the bench just under one beat while the instrumental keeps going. A centre verdict settles into the score strip. Keep the static equivalent when camera motion is off. Put worn ink at the edges of a control and reserve its centre for readable type.
+
+Use a shared planted stance between shuffled footwork sequences. Save the chosen verdict with the answer so a replay can repeat the joke. A street basketball game can similarly hold the rim camera through contact, let the crowd react, then turn towards the next shooter.
+
+Test a miss followed by a fast comeback. Compare the centre verdict with the replay and repeat with motion off. Walk up to site zero and check the same local MC after pressing U. The approach test covered the 18 site IDs against the built city. A complete pedestrian and traffic walk-through remains a separate check.
+
+In the later Меѓу блокови review, even a separate grammar legend competed with the word bank. Preserve tile colours, move timing and points into the existing top bar and remove the legend. For a sorting game, try the same change with ingredient labels. Resize to a tall and a wide window and test the outermost choices using screen coordinates.

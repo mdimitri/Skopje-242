@@ -25,6 +25,8 @@ def offer(sim,rain):
     if sim.mode!="foot" or not sim.walker:
         return None
     p = sim.walker
+    if getattr(sim,"rap",None) and sim.rap.offer is not None:
+        return "rap",sim.rap.offer
     shore = water_view(w,p)
     if shore:
         x,z = p.x,p.y
@@ -61,7 +63,7 @@ def water_view(w,p):
 
 
 def prompt(key,sw,sh):
-    message = "[U]  "+("Вулканизер" if key=="vulcanizer" else "Риболов")
+    message = "[U]  "+("Рап дуел • Гледај или влези во кругот" if key=="rap" else "Вулканизер" if key=="vulcanizer" else "Риболов")
     width = font.measure_text(message,22,True)
     y = int(sh*.69)
     rl.draw_rectangle_rounded((sw/2-width/2-18,y-7,width+36,42),.34,6,(19,35,39,230))

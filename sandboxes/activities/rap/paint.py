@@ -128,6 +128,34 @@ def paint(hood, target):
         line([(260,443),(365,443),(469,323),(319,323),(260,443)],15,hot)
         line([(365,443),(305,280),(274,280)],18)
         line([(505,443),(445,256),(501,256)],18)
+    elif hood==13:  # camera
+        for y in range(336,494,19):
+            stroke([(246,y),(442,y)],33,hot)
+        for x in (296,405):
+            orbit(x,267,49,cold)
+            disc(x,267,18,ink)
+        line([(477,389),(540,352),(540,472),(477,435),(477,389)],27)
+    elif hood==14:  # high top
+        line([(250,259),(354,259),(366,354),(527,426),(545,482),(243,482),(250,259)],34,hot)
+        for j in range(4):
+            line([(307+j*33,357+j*15),(347+j*33,308+j*15)],14,cold)
+        line([(251,449),(538,449)],18)
+    elif hood==15:  # radio wave
+        for i in range(13):
+            h=34+int(117*abs(math.sin(i*1.17)))
+            line([(216+28*i,384-h),(216+28*i,384+h)],14,hot if i%2 else cold)
+    elif hood==16:  # scissors
+        for sign in (-1,1):
+            line([(384+sign*74,456),(384-sign*139,236)],28,white)
+            orbit(384+sign*84,489,54,hot)
+            disc(384+sign*84,489,31,ink)
+        disc(384,382,14,cold)
+    elif hood==17:
+        for i in range(16):
+            line([ray(i*math.pi/8,156),ray(i*math.pi/8,189)],33,cold)
+        orbit(384,384,145,hot)
+        disc(384,384,104,ink)
+        line([(313,413),(385,317),(456,413),(313,413)],19)
     else:  # hot pepper
         for i in range(104):
             disc(446-i*i//48,335+i*2,99-i*.9,hot)

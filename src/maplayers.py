@@ -18,7 +18,7 @@ from geo import project
 GROUPS = {
     "quests": ("Мисии и споредни задачи", (255, 112, 193), {}),
     "games": ("Активности", (255, 159, 79), {
-        "ajvar": "Сезона на ајвар (8–20 ч.)", "mow": "Косење (7–19 ч.)", "wash": "Рачно миење"}),
+        "rap": "Рап дуел", "ajvar": "Сезона на ајвар (8–20 ч.)", "mow": "Косење (7–19 ч.)", "wash": "Рачно миење"}),
     "arms": ("Оружје", (255, 100, 91), {k: v[0] for k, v in WEAPONS.items()}),
     "gear": ("Опрема", (65, 225, 203), fieldgear.NAMES),
     "loot": ("Предмети", (255, 217, 81), {
@@ -68,7 +68,7 @@ def live_points(hud, sim, chunks=None, pickups=None):
             if missions.offer(key) or (missions.active and missions.active["id"] == key):
                 yield key, *quest["start"][:2], quest["hood"]
     for kind, x, y, name, *_ in hud.sites:
-        if kind == "wash" or (kind == "ajvar" and sim.ajvar and sim.ajvar.open):
+        if kind in ("wash", "rap") or (kind == "ajvar" and sim.ajvar and sim.ajvar.open):
             yield kind, x, y, name
     lawns = getattr(sim.w, "lawns", {})
     sites = lawns.copy().values() if chunks is None else (lawns.get(key) for key in chunks)
@@ -110,7 +110,17 @@ v_locksmith v_site v_destan
 ICONS = {key: (i % 16 * 24, i // 16 * 24, 24, 24) for i, key in enumerate(ICON_KEYS)}
 
 
+def microphone(x, y, size):
+    u = size / 24
+    rl.draw_circle_v((x, y), 12*u, (21, 17, 36, 255))
+    rl.draw_circle_v((x, y), 10*u, (255, 88, 170, 255))
+    rl.draw_line_ex((x-5*u, y+5*u), (x+2*u, y-2*u), 3*u, rl.BLACK)
+    rl.draw_circle_v((x+3*u, y-3*u), 4*u, rl.BLACK)
+
+
 def badge(texture, key, x, y, tint=rl.WHITE):
+    if key == "rap":
+        return microphone(x, y, 24)
     rl.draw_texture_rec(texture, ICONS[key], (x-12, y-12), tint)
 
 
@@ -259,6 +269,8 @@ class Layers:
         return self.keys[kind][0] not in self.hidden and (not self.focus or self.focus == kind)
 
     def icon(self, kind):
+        if kind == "rap":
+            return kind
         group = self.keys[kind][0]
         return self.vendor_icons.get(kind, kind) if group in self.open else group
 
@@ -285,6 +297,9 @@ class Layers:
         size = min(20, max(12, min(w, h)//8))
         cells = self.clusters(chain(live, local), to, rect, size, shape)
         for (x, y), stack in cells.items():
+            if stack[0][0] == "rap":
+                microphone(x, y, size)
+                continue
             src = ICONS[self.icon(stack[0][0])]
             rl.draw_texture_pro(self.texture, src, (x-size//2, y-size//2, size, size), (0, 0), 0, rl.WHITE)
 

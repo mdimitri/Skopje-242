@@ -2695,6 +2695,7 @@ def main():
 
     import mowing
     sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
+    sim.rap = None
     sim.ajvar = None
     local_request = local_offer = None
     sim.fishing = None
@@ -2704,6 +2705,10 @@ def main():
         from sandboxes.runtime import manager as sandbox_manager, sites as activity_sites
         sim.sandbox_data = getattr(sim, "sandbox_data", {})
         menu_mod.host = cfg, apply_cfg
+        from sandboxes.activities.rap import city as rap_city
+        sim.rap = rap_city.Circles(world)
+        hud.sites.extend(("rap", x, z, title, None, 0.) for i, (x, z, _, title) in enumerate(rap_city.SITES)
+                         if i in sim.rap.heights)
         sim.ajvar = ajvar_city.Courtyards(ajvar_city.sites(world))
         hud.sites.extend(("ajvar", x, z, "Сезона на ајвар (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
     import carwash
@@ -2775,9 +2780,12 @@ def main():
             dt_smooth = None
             continue
         sim.missions.enabled = mpg is None and not a.demo
+        if sim.rap and (sim.missions.modal or sim.stations.manual or sim.mowing.active):
+            sim.rap.silence()
         if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request) or local_request:
             monuments.reset(aud)
         if sim.ajvar and (sim.ajvar.request or local_request):
+            sim.rap.silence()
             activity, site = local_request or ("ajvar", sim.ajvar.request)
             local_request = sim.ajvar.request = None
             if not (sim.missions.active or sim.missions.modal or sim.mowing.active or sim.stations.manual):
@@ -3443,6 +3451,8 @@ def main():
             free = not (wheel_frame or sim.mowing.active or want_menu or sim.missions.modal
                         or getattr(sim, "jack", None) or (sim.compounds and sim.compounds.bust))
             sim.ajvar.update(sim, dt, available and free, say)
+            sim.rap.update(sim, dt, outside and free and (available or sim.mode == "car"),
+                           0 if aud.muted else aud.master*aud.bus["sfx"])
             local_offer = None
             if outside and free and (available or sim.mode == "car") and not sim.ajvar.offer and not sim.stations.manual:
                 local_offer = activity_sites.offer(sim, wx.rain)
@@ -4184,6 +4194,7 @@ def main():
     if sim.fishing:
         sim.fishing.close()
     if sim.mowing:
+        sim.rap.close()
         sim.mowing.close()
     if wash is not None:
         wash.close()

@@ -27,6 +27,13 @@ def answer(b,good=True):
 
 
 def rules():
+    from sandboxes.activities.rap.battle import VERDICTS
+    from sandboxes.activities.rap.locations import SITES
+    from sandboxes.activities.rap.stage import MOVES,STEPS
+    assert len(SITES)==len(CREWS)==18
+    assert all(name.startswith(crew[0]) for (*_,name),crew in zip(SITES,CREWS))
+    assert len(set(MOVES))==len(STEPS)>=20
+    assert len(VERDICTS)==6 and all(len(set(v))>=10 for v in VERDICTS.values())
     assert len(HOOKS)==len(TRACKS)==5*len(CREWS)
     assert all(len(s)==2 for s in HOOKS)
     assert all(len(s)==9 for s in CREWS)
@@ -149,12 +156,12 @@ def clocks():
 
 def render():
     from sandboxes.activities.rap.game import Game, r, font
-    from sandboxes.activities.rap.stage import FEMALE, MALE
+    from sandboxes.activities.rap.stage import FEMALE, MALE, STEPS
     from sandboxes.activities.rap.mix import speaker, speech
     for model in FEMALE+MALE:
         assert speech.profile(speaker(model,'mc'))['g']==('f' if model in FEMALE else 'm'), model
     import numpy as np
-    r.set_config_flags(r.FLAG_WINDOW_HIDDEN|r.FLAG_MSAA_4X_HINT)
+    r.set_config_flags(r.FLAG_WINDOW_HIDDEN|r.FLAG_WINDOW_RESIZABLE|r.FLAG_MSAA_4X_HINT)
     r.init_window(1280,720,'Rap QC')
     font.load()
     from sandboxes.activities.rap import street
@@ -188,6 +195,24 @@ def render():
         assert all(len(game.audio.data[f'box{i}'])==240000 for i in range(10))
         assert all(game.audio.data[f'cut{i}'].any() for i in range(11))
         frame('approach')
+        for move in range(len(STEPS)):
+            game.stage.dance_set=(move,)*4
+            for t in (0.,.75,1.5,2.,3.25,3.99999):
+                bones,*_=game.stage.pose(5,2.21,.69,-35,'dance',t,0,game.stage.dance_set)
+                assert np.isfinite(bones).all()
+                if not t:
+                    planted=bones
+            assert np.max(np.abs(planted-bones))<.003,move
+        game.state='call'
+        game.advance_scene(1.)
+        assert game.stage.pan==1.
+        game.state='answer'
+        game.advance_scene(.43)
+        assert abs(game.stage.pan)<1e-6 and game.stage.sweep>.99
+        game.advance_scene(.5)
+        assert game.stage.pan==-1.
+        game.state='walk'
+        game.advance_scene(1.)
         for seed in range(3):
             game.opening(random.Random(seed))
             assert game.z<=2.6 and game.bar%4 and game.motion
@@ -255,6 +280,8 @@ def render():
                     game.age=.42
                     frame('recovery'+str(i) if i<4 else None)
                 game.tick(11)
+                assert game.state=='reply' and game.break_end is not None
+                game.tick(1)
             assert game.state=='result'
             game.tick(.55)
             frame('end' if i==0 else None)
@@ -263,18 +290,21 @@ def render():
         game=Game(path)
         game.debug=False
         game.audio.mute=True
-        assert len(game.tapes)==13
+        assert len(game.tapes)==len(CREWS)
         game.act(('replay',0))
         for _ in game.tapes[game.pick]['log']:
             frame()
             game.tick(5)
             game.tick(5)
+            game.tick(1)
         assert game.state=='shelf'
         old=dict(game.tapes[0],log=game.tapes[0]['log'][:6])
         game.tapes.append(old)
         game.act(('replay',len(game.tapes)-1))
-        for _ in range(12):
+        for _ in range(6):
             game.tick(5)
+            game.tick(5)
+            game.tick(1)
         assert game.state=='shelf'
         game.act(('state','watch'))
         for low in (False,True):
@@ -337,6 +367,20 @@ def render():
         (x,y,w),_,_=scene.positions[1]
         host(x+w/2,y+10)
         assert scene.b.used==[0,2] and scene.elapsed==0
+    for w,h in ((1000,800),(1440,720)):
+        r.set_window_size(w,h)
+        r.poll_input_events()
+        scene.state='setup'
+        scene.pause=''
+        scale=min(w/1280,h/720)
+        for expected,x in ((0,100),(2,902)):
+            point=r.Vector2(w/2+(x-640)*scale,h/2+120*scale)
+            with patch.object(r,'get_mouse_position',return_value=point):
+                ui=Canvas()
+            ui.click=True
+            assert abs(ui.scale-scale)<.001
+            host(ui.x,ui.y)
+            assert scene.rival==expected
     scene.close()
     r.close_window()
 

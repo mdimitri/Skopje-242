@@ -1689,6 +1689,8 @@ class Renderer:
             if not mirror and getattr(sim, "pigeon", None):
                 self.part("pigeon", sim.pigeon.draw, self)
             # A local work site remains visible even below the traffic LOD cutoff.
+            if not mirror and getattr(sim,"rap",None) and sim.rap.visible is not None:
+                self.part("rap", sim.rap.draw)
             cooks = []
             if not mirror and getattr(sim,"ajvar",None) and sim.ajvar.visible:
                 self.part("ajvar", sim.ajvar.draw, w, cooks, self.ajvar_models)

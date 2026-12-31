@@ -12,7 +12,7 @@ if __name__=='__main__':
     sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
 import pyray as r
 import font
-from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words, WIDTH, target, GRAMMAR, pickups
+from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words, WIDTH, target, GRAMMAR, pickups, verdicts
 from sandboxes.activities.rap.stage import Stage
 from sandboxes.activities.rap.mix import Mix, speaker
 
@@ -26,8 +26,14 @@ GREY=(190,186,202,255)
 GOLD=(255,194,81,255)
 NEON=((38,238,244,255),(255,95,205,255),(183,138,255,255),(255,175,59,255))
 WORD_INK=((81,234,255,255),(255,123,185,255),(197,163,255,255),(255,203,79,255),(185,246,112,255))
-WORD_ROLE=('Именка','Глагол','Заменка','Придавка','Друго')
-key=r.is_key_pressed
+
+
+def alt_down():
+    return r.is_key_down(r.KEY_LEFT_ALT) or r.is_key_down(r.KEY_RIGHT_ALT)
+
+
+def key(code):
+    return r.is_key_pressed(code) and not (code==r.KEY_ENTER and alt_down())
 
 
 def box(x,y,w,h,color):
@@ -47,13 +53,42 @@ def sticker(x,y,w,h,fill,edge):
     for dy,color in ((3,edge),(0,fill)):
         r.draw_triangle_strip([(x+cut,y+dy),(x,y+h-3+dy),
                                (x+w,y+dy),(x+w-cut,y+h-3+dy)],4,color)
-    if w>273:
-        for j in (0,5):
-            r.draw_line_ex((x+w-15-j,y+4),(x+w-18-j,y+11),2,edge)
+    # Dry ink along the cut. Anchor the chips to the print so they never shimmer.
+    seed=fill[0]+edge[1]*3
+    for j in range(min(17,2+int(w/53))):
+        u=((seed+37*j)%101)/101
+        lx=x+cut+u*(w-2*cut)
+        ly=y+h-3 if j%2 else y
+        d=(1 if j%2==0 else -1)*(1+j%3)
+        r.draw_line_ex((lx,ly),(lx+min(11,w*.06),ly+d),1.8,INK)
+        box(lx-3,ly+d,2,1,PAPER)
+    if w>=46:
+        fold=min(13 if w>150 else 8,h*.29)
+        tip=x+w
+        r.draw_triangle_strip([(tip-fold,y),(tip-fold-2,y+fold),(tip,y),(tip-2,y+fold)],4,(14,9,24,64))
+        r.draw_triangle_strip([(tip-fold,y),(tip-2,y+fold),(tip,y)],3,INK)
+        r.draw_triangle_strip([(tip-fold,y),(tip-fold-2,y+fold-1),(tip-2,y+fold)],3,(255,239,197,245))
+        r.draw_line_ex((tip-fold,y),(tip-2,y+fold),1.4,edge)
 
 
 def pasteup(x,y,w,h):
     box(x,y,w,h,(19,17,32,252))
+    for k in range(31):
+        u=x+(k*139+3)%int(w-16)
+        n=1+(k*7)%5
+        box(u,y-n,7+k%9,n+1,(19,17,32,241))
+        box(u+5,y+h-2,9,n,(56,38,77,226))
+    for side,ink in ((0,NEON[1]),(1,NEON[0])):
+        px=x+side*w
+        for k in range(30):
+            d=(k*43%17)-8
+            py=y+(k*67+19)%int(h)
+            r.draw_circle(int(px+d),int(py),1+k%3,(*ink[:3],55+5*(8-abs(d))))
+        for j in range(3):
+            off=px+(2*side-1)*(4+j*3)
+            length=(.57,.32,.19)[j]*h
+            r.draw_line_ex((off,y+4),(off,y+length),3,ink)
+            r.draw_circle(int(off),int(y+length),2.2,ink)
     for j in range(7):
         for k in range(19):
             r.draw_circle(int(x+w-9-k*8),int(y+6+j*8),max(.5,2.4-k*.1), (76,56,112,160))
@@ -97,6 +132,10 @@ class Game:
         self.notice=''
         self.bar=0
         self.bar_start=0
+        self.city_site=None
+        self.export=None
+        self.break_end=None
+        self.direction=0
         self.replay_answer=False
         self.prefetched=None
 
@@ -139,7 +178,8 @@ class Game:
         self.audio.ui('release')
         self.state='reply'
         self.age=0
-        self.audio.reaction(self.last['quality'],self.last['speed'],self.last['comeback'])
+        self.break_end=None
+        self.heard=0
 
     def finish(self):
         self.state='result'
@@ -158,8 +198,30 @@ class Game:
         except OSError:
             self.notice='Снимката останува само во оваа сесија.'
 
+    def call_reaction(self):
+        # Give the opponent an occasional whoop or a quiet listening gesture.
+        if random.random()<.42:
+            self.audio.cue(random.choice(('wow','woo')))
+        self.stage.response=(1,self.motion)
+
+    def applause(self,row):
+        # Give the last word room, then leave a single count for the bench.
+        if self.break_end is None:
+            self.break_end=self.age+.92
+            self.audio.reaction(row['quality'],row.get('speed',0),row['comeback'])
+            self.stage.response=(row['quality'],self.motion)
+        return self.age>=self.break_end
+
     def tick(self,dt):
         s=self.stage
+        if self.export:
+            if key(r.KEY_ESCAPE):
+                self.end_export(False)
+                return
+            self.update_clock(1/24)
+            if self.state!='replay':
+                self.end_export(True)
+            return
         if key(r.KEY_H):
             self.pause='' if self.pause else 'help'
         if key(r.KEY_ESCAPE):
@@ -205,6 +267,9 @@ class Game:
         self.audio.pause=bool(self.pause)
         if self.pause:
             return
+        self.update_clock(dt)
+
+    def update_clock(self,dt):
         previous=self.beat
         if self.audio.stream and self.audio.stream.active:
             self.beat=self.audio.position/30000
@@ -227,7 +292,10 @@ class Game:
             self.audio.gain=.8-.07*self.z
         else:
             self.audio.gain=.79
+        if state in ('call','answer','reply','replay'):
+            self.audio.quiet_until=self.audio.position+30000
         if state=='call' and not self.audio.busy and self.age>= (4,6,4,8)[self.mode]:
+            self.call_reaction()
             self.audio.ui('brake')
             self.state='answer'
             self.elapsed=0
@@ -238,6 +306,9 @@ class Game:
             if self.elapsed>=self.b.limit:
                 self.commit()
         elif state=='reply' and not self.audio.busy and self.age>=(4,6,4,10)[self.mode]:
+            if not self.applause(self.last):
+                self.advance_scene(max(0,self.beat-previous))
+                return
             if len(self.b.log)==self.b.rounds:
                 self.finish()
             else:
@@ -248,6 +319,13 @@ class Game:
         elif state=='result' and self.age-dt*self.audio.bpm/60<1<=self.age:
             self.audio.ui('bump')
         elif state=='replay' and not self.audio.busy and self.age>=6:
+            if self.replay_answer and not self.applause(self.tapes[self.pick]['log'][self.cursor]):
+                self.advance_scene(max(0,self.beat-previous))
+                return
+            self.break_end=None
+            self.heard=0
+            if not self.replay_answer:
+                self.call_reaction()
             self.replay_answer=not self.replay_answer
             self.age=0
             if not self.replay_answer:
@@ -256,9 +334,26 @@ class Game:
                     self.state='shelf'
                     self.cursor=self.pick
 
+        if self.city_site is not None and self.state=='walk' and self.hood!=self.city_site:
+            self.hood=self.city_site
+            self.audio.style=self.hood*3%len(STYLE)
         self.advance_scene(max(0,self.beat-previous))
 
     def advance_scene(self,delta):
+        if hasattr(self,'stage'):
+            direction=1 if self.state=='call' else -1 if self.state in ('answer','reply') else 0
+            if self.state=='replay':
+                direction=-1 if self.replay_answer else 1
+            if direction!=self.direction:
+                self.direction=direction
+                self.from_pan=self.stage.pan
+                self.pan_time=0.
+                if direction and self.stage.auto:
+                    self.audio.ui('handoff')
+            if hasattr(self,'pan_time'):
+                self.pan_time=u=min(1.,self.pan_time+delta/.86)
+                self.stage.pan=self.from_pan+(direction-self.from_pan)*u*u*(3-2*u)
+                self.stage.sweep=4*u*(1-u) if direction else 0.
         focused=self.state=='answer'
         self.focus_mix=max(0.,min(1.,self.focus_mix+delta*(2 if focused else -2)))
         if focused:
@@ -287,8 +382,50 @@ class Game:
         if (hover and self.click or hot and key(hot)) and self.action is None:
             self.action=action
 
+    def end_export(self,success):
+        job=self.export
+        self.export=None
+        self.state='shelf'
+        self.cursor=self.pick
+        self.notice='Извозот е откажан.'
+        try:
+            job.finish(self.audio,success)
+            if success:
+                self.notice='Зачувано во rap battles / '+job.path.name
+        except OSError as exc:
+            print(exc)
+            self.notice='Не успеа снимањето на видеото.'
+
+    def capture(self,texture):
+        if not self.export:
+            return
+        try:
+            self.export.frame(self.audio,texture)
+        except OSError as exc:
+            print(exc)
+            self.end_export(False)
+            self.notice='Не успеа снимањето на видеото.'
+
+    def progress(self):
+        if self.export:
+            box(390,15,500,60,INK)
+            label(f'Извоз на видео   {self.cursor+1} / {len(self.tapes[self.pick]["log"])}     ESC   Откажи',
+                  418,32,22,LIME,451,True)
+
     def act(self,action):
         tag,arg=action
+        if tag=='export':
+            from sandboxes.activities.rap.video import Export
+            try:
+                self.export=Export(ROOT/'rap battles',self.audio)
+            except (OSError,AttributeError) as exc:
+                print(exc)
+                self.notice='Провери ги Media Foundation и просторот за видеото.'
+                return
+            self.pause=''
+            self.beat=self.motion=self.focus_mix=0.
+            self.stage.pan=self.stage.sweep=self.direction=0
+            tag='replay'
         if tag not in ('tile','undo','commit'):
             self.audio.ui(tag if tag in self.audio.ui_sounds else 'menu')
         if tag=='state':
@@ -312,6 +449,7 @@ class Game:
         elif tag=='page':
             self.cursor+=arg
         elif tag=='replay':
+            self.break_end=None
             self.pick=arg
             tape=self.tapes[arg]
             self.hood,self.rival,self.mode=tape['hood'],tape['rival'],tape['mode']
@@ -382,13 +520,24 @@ class Game:
             if state=='answer':
                 box(1059,85,202,34,INK)
                 label('ФОКУС   1/10',1074,89,22,NEON[0],176,True)
-        box(18,16,1244,59,INK)
-        box(18,16,7,59,LIME)
+        sticker(18,16,1244,59,INK,NEON[1])
+        # Spray crown on the left margin, with two overshot strokes.
+        pts=((8,38),(11,18),(20,28),(26,10),(30,28),(39,19),(31,39),(8,42))
+        for a,b in zip(pts,pts[1:]):
+            r.draw_line_ex(a,b,3,LIME)
+        for j in range(13):
+            r.draw_circle(9+j*31%19,45+j*13%27,1+j%2,NEON[j%4])
         label('МЕЃУ БЛОКОВИ',38,24,33,LIME,252,'cond')
         label(self.crew[0].upper(),310,32,22,PAPER,237,True)
         label(f'{STYLE[self.audio.style]}  /  {self.audio.bpm} BPM',564,33,19,GOLD,205,True)
-        label(('ТИШИНА   ' if self.audio.mute or not self.audio.stream else '')+
-              ('×2 ВРЕМЕ   ' if self.slow else '')+'H  Помош    B  Бит    ESC  Назад',780,34,17,GREY,461)
+        if state=='answer' and self.mode==2:
+            b=self.b
+            seconds=math.ceil((b.limit-self.elapsed)*60/b.bpm*(2 if self.slow else 1))
+            clock='БЕЗ РОК' if self.debug else f'{seconds} с'
+            label(f'{len(b.log)+1}/{b.rounds}     {clock}     {b.score} / {b.target}',806,31,22,PAPER,415,True)
+        else:
+            label(('ТИШИНА   ' if self.audio.mute or not self.audio.stream else '')+
+                  ('×2 ВРЕМЕ   ' if self.slow else '')+'H  Помош    B  Бит    ESC  Назад',780,34,17,GREY,461)
         # The two markers meet on the downbeat. Keep all hit regions still.
         cue=LIME if state=='answer' or speaking else GOLD
         pos=round(109*(1-self.beat%1))
@@ -422,6 +571,14 @@ class Game:
             text=self.tapes[self.pick]['log'][self.cursor]['reply' if speaking else 'call']
         who=speaker(self.stage.keys[8],'player') if speaking else speaker(self.stage.keys[rival],self.name(rival))
         self.audio.mic(text,who)
+        if speaking and self.mode in (1,3) and self.audio.take:
+            row=self.tapes[self.pick]['log'][self.cursor] if state=='replay' else self.last
+            done=self.audio.take.index
+            if self.heard<done<len(row['reply'].splitlines()):
+                self.heard=done
+                grade=row['grades'][done-1] if self.mode==3 else row['quality']
+                self.audio.reaction(grade)
+                self.stage.response=(grade,self.motion)
         if state=='call' and self.prefetched!=self.b.best:
             self.prefetched=self.b.best
             for line in self.b.best.splitlines():
@@ -440,12 +597,12 @@ class Game:
                     label('Грамофон  '+self.name(3)+'    Битбокс  '+self.name(4)+'    Брејк  '+self.name(5),347,615,20,GREY,871)
             else:
                 label('W A S D    Дојди поблиску  /  Ај од клупа на микрофон!',39,613,23,LIME,680,True)
-            if state=='walk':
+            if state=='walk' and self.city_site is None:
                 self.button(752,607,239,40,'Q   Претходно маало',('hood',-1),r.KEY_Q,size=18)
                 self.button(1002,607,238,40,'E   Следно маало' if self.z>2.6 else 'F   Следно маало',
                             ('hood',1),r.KEY_E if self.z>2.6 else r.KEY_F,size=18)
             wins=len({(t['hood'],t['rival'],t['mode']) for t in self.tapes if t['won']})
-            label(f'Турнеја   {wins} / 156    •    '+('Клупа   '+self.name(6)+' и '+self.name(7)),39,663,18,GREY,815)
+            label(f'Турнеја   {wins} / {12*len(CREWS)}    •    '+('Клупа   '+self.name(6)+' и '+self.name(7)),39,663,18,GREY,815)
             if self.tapes:
                 self.button(1002,657,238,35,'P   Мои снимки',('state','shelf'),r.KEY_P,size=17)
         elif state=='setup':
@@ -494,8 +651,8 @@ class Game:
         for i in range(5):
             n=self.cursor*5+i
             self.button(38,201+i*77,1200,66,TRACKS[n][0]+'    /    '+TRACKS[n][1],('select',n),49+i,n==self.first,22)
-        self.button(38,613,310,61,'Q   Претходни',('page',-1 if self.cursor else 12),r.KEY_Q)
-        self.button(360,613,310,61,'E   Следни',('page',1 if self.cursor<12 else -12),r.KEY_E)
+        self.button(38,613,310,61,'Q   Претходни',('page',-1 if self.cursor else len(CREWS)-1),r.KEY_Q)
+        self.button(360,613,310,61,'E   Следни',('page',1 if self.cursor<len(CREWS)-1 else 1-len(CREWS)),r.KEY_E)
         self.button(682,613,556,61,'0   Маалски микс',('select',None),48)
 
     def lyrics(self,y):
@@ -543,21 +700,10 @@ class Game:
             if hover and self.click:
                 self.action=('tile',i)
 
-    def word_strip(self,y,clock):
-        # Keep instructions away from the clickable tiles.
-        b=self.b
-        self.lyrics(y-34)
-        box(32,y-34,1216,32,(11,9,21,253))
-        for i,name in enumerate(WORD_ROLE):
-            x=46+147*i
-            box(x,y-26,12,16,WORD_INK[i])
-            label(name,x+18,y-31,20,WORD_INK[i],116,True)
-        label(f'{len(b.log)+1}/{b.rounds}     {clock}      {b.score} / {b.target}',825,y-31,21,PAPER,408,True)
-
-    def finish_line(self,remaining,clock):
+    def finish_line(self,remaining):
         b=self.b
         y=526
-        self.word_strip(y,clock)
+        self.lyrics(y-3)
         pasteup(18,y,1244,179)
         box(36,y,1208*remaining,4,LIME if remaining>.25 else PINK)
         prefix=b.best.rsplit(' ',3)[0]
@@ -592,19 +738,34 @@ class Game:
             if self.hint:
                 hint='Следно  „'+goal[len(picked)]+'“    •    '+hint
         label(hint,40,663,20,PAPER,842,True)
-        if picked:
-            self.button(897,658,125,39,'Врати',('undo',0),r.KEY_BACKSPACE,size=19)
+        self.erase(883,660,139)
         if len(picked)==3:
             self.button(1030,658,205,39,'ENTER   Кажи!',('commit',0),r.KEY_ENTER,True,20)
 
-    def word_bank(self,remaining,clock):
+    def erase(self,x,y,w,verse=False):
+        if not self.b.used:
+            return
+        mx,my=self.mouse
+        hot=x<=mx<x+w and y<=my<y+34
+        color=PINK if hot else NEON[0]
+        sticker(x,y,w,34,color if hot else CARD,PAPER if hot else color)
+        ink=INK if hot else color
+        # Backspace keycap, with an X inside.
+        for a,b in (((8,17),(15,9)),((15,9),(31,9)),((31,9),(31,25)),
+                    ((31,25),(15,25)),((15,25),(8,17)),((19,14),(25,20)),((19,20),(25,14))):
+            r.draw_line_ex((x+a[0],y+a[1]),(x+b[0],y+b[1]),2,ink)
+        label('Тргни последен стих' if verse else 'Тргни збор',x+38,y+6,18,ink,w-45,True)
+        if (hot and self.click or key(r.KEY_BACKSPACE)) and self.action is None:
+            self.action=('undo',0)
+
+    def word_bank(self,remaining):
         b=self.b
         if b.prefix:
-            self.finish_line(remaining,clock)
+            self.finish_line(remaining)
             return
         rows=tile_rows(b.options)
         y=702-71-41*len(rows)
-        self.word_strip(y,clock)
+        self.lyrics(y-3)
         pasteup(18,y,1244,710-y)
         color=PINK if remaining<.25 else LIME
         box(38,y,1204,4,CARD)
@@ -612,7 +773,7 @@ class Game:
         built=b.used
         slots={}
         widths=[font.measure_text(b.options[i],21,True)+22 for i in built]
-        scale=min(1,889/max(1,sum(widths)))
+        scale=min(1,864/max(1,sum(widths)))
         x=40
         for i,w in zip(built,widths):
             slots[i]=(x,y+8,w*scale-3,35,23)
@@ -621,7 +782,7 @@ class Game:
             for i in range(len(words(b.best))):
                 step=875/len(words(b.best))
                 box(43+i*step,y+39,step-7,3,NEON[0] if not i else GREY)
-        self.button(940,y+7,103,36,'Врати',('undo',0),r.KEY_BACKSPACE,size=16)
+        self.erase(914,y+8,129)
         if built:
             self.button(1051,y+7,185,36,'ENTER   Кажи!',('commit',0),r.KEY_ENTER,True,16)
         else:
@@ -645,7 +806,7 @@ class Game:
         if self.hint:
             picked=[b.options[i] for i in b.used]
             if picked!=good[:len(picked)]:
-                hint='Врати збор. Провери го редот.'
+                hint='Тргни збор. Провери го редот.'
             else:
                 hint='Следно   '+good[len(picked)] if len(picked)<len(good) else 'Кажи го!'
         label(hint,40,678,19,PAPER,1190)
@@ -655,11 +816,11 @@ class Game:
         ready=self.state=='answer'
         remaining=1-self.elapsed/b.limit if ready else 1
         color=PINK if remaining<.25 else LIME
+        if ready and self.mode==2:
+            self.word_bank(remaining)
+            return
         seconds=math.ceil(remaining*b.limit*60/b.bpm*(2 if self.slow else 1))
         clock='БЕЗ РОК' if self.debug else f'{seconds} с'
-        if ready and self.mode==2:
-            self.word_bank(remaining,clock)
-            return
         if not ready:
             y=616-31*len(b.call.split('\n'))
         else:
@@ -696,7 +857,7 @@ class Game:
             else:
                 r.draw_rectangle_rounded((x,top,596,29),.65,6,CARD)
         self.bubbles(slots)
-        self.button(46,662,216,32,'BACKSPACE   Врати',('undo',0),r.KEY_BACKSPACE,size=16)
+        self.erase(46,662,216,True)
         if len(b.used)==4:
             self.button(1026,662,208,32,'ENTER    Кажи го!',('commit',0),r.KEY_ENTER,True,16)
         instruction=f'{len(b.used)} од 4    G   Помош'
@@ -704,17 +865,50 @@ class Game:
             instruction='Барај крај на  „'+words(b.best.split('\n')[len(b.used)])[-1]+'“'
         label(instruction,290,668,17,GREY,715)
 
+    def verdict_pop(self,text,color,top,t,speed,grade):
+        # Spring open over the circle, settle into the score rail before the next bar.
+        text=text.upper()
+        if not self.stage.auto:
+            t=1.
+        u=max(0.,(t-.64)/.36)
+        settle=u*u*(3-2*u)
+        pop=min(1.,t*5)
+        scale=.26+.74*(1-(1-pop)**3)+.21*math.sin(math.pi*pop)
+        width=font.measure_text(text,80,'cond')
+        size=min(84+13*speed,80*980/max(1,width))*scale
+        size=round(size+(min(30,80*440/max(1,width))-size)*settle)
+        w=font.measure_text(text,size,'cond')
+        x=640+(730-640)*settle-w*.5
+        y=338+(top+29-338)*settle-size*.5
+        if grade<=0:
+            x+=13*math.sin(32*t)*(1-t)**3
+        if t<1:
+            pad=24*(1-settle)
+            sticker(x-pad,y-pad*.55,w+2*pad,size+1.15*pad,INK,color)
+            for i in range(16):
+                a=i*math.pi/8
+                radius=(.7+.48*pop)*(1-settle)
+                dx,dy=(w*.58+44)*math.cos(a),116*math.sin(a)
+                r.draw_line_ex((640+dx*radius,338+dy*radius),
+                               (640+dx*radius*1.14,338+dy*radius*1.14),
+                               2+i%4,(*color[:3],round(243*(1-t))))
+        for dx,dy,ink in ((3,4,(61,26,80,255)),(-2,-2,INK),(0,0,color)):
+            font.draw_text(text,x+dx,y+dy,size,ink,'cond')
+
     def feedback(self):
         replay=self.state=='replay'
         row=self.tapes[self.pick]['log'][self.cursor] if replay else self.last
+        if replay and not self.replay_answer:
+            top=495 if self.mode==3 else 550
+            box(18,top,1244,710-top,INK)
+            box(18,top,1244,5,GOLD)
+            label(self.name(self.rival)+'   /   '+row['title'],38,top+14,25,GOLD,1180,True)
+            label(row['call'],38,top+54,29,PAPER,1180,True)
+            return
         q=row['quality']
-        verdict=('Нема врска со темата','Блиску си','Право во мета!','Ти избега битот')[q]
-        if row['comeback']:
-            verdict='Се врати побрзо од петка!'
+        verdict=row.get('verdict') or verdicts(row)[0]
         color=(PINK,GOLD,LIME,PINK)[q]
         speed=row.get('speed',0)
-        if q==2 and speed>.75 and not row['comeback']:
-            verdict='Брз ко муња!'
         progress=min(1.,self.age/1.35)
         fade=(1-progress)**2
         shake=0 if not self.stage.auto or q>0 else 10*math.sin(29*progress)*fade
@@ -732,10 +926,11 @@ class Game:
                     box(x,y,5+i%9,4+i%4,(*color[:3],round(245*(1-progress))))
                 if q==2:
                     r.draw_circle_lines(640,top-58,spread,(*color[:3],int(200*fade)))
-        box(18+shake,top,1244,710-top,INK)
+        pasteup(18+shake,top,1244,710-top)
         box(18+shake,top,1244,5,color)
-        label(('СНИМКА   /   ' if replay else '')+row['title']+'    •    '+verdict,
-              38+shake,top+12,29,color,931,True)
+        title=('СНИМКА   /   ' if replay else '')+row['title']
+        label(title,38+shake,top+14,25,PAPER,446,True)
+        self.verdict_pop(verdict,color,top,progress,speed,q)
         size=31+int(13*fade) if self.stage.auto else 31
         points=row['points']
         if not replay and self.stage.auto:
@@ -772,7 +967,7 @@ class Game:
         result=self.state=='result'
         i=len(self.tapes)-1 if result else self.cursor
         t=self.tapes[i]
-        box(18,377,1244,325,INK)
+        pasteup(18,377,1244,325)
         crew=CREWS[t['hood']]
         label(('ПОБЕДА' if t['won'] else 'РЕВАНШ?')+f"   /   {t['score']}    •    "+crew[0]+
               '   ×   '+crew[t['rival']+1].split(':')[0]+'    /    '+MODES[t['mode']],38,395,29,LIME,1180,True)
@@ -784,6 +979,7 @@ class Game:
             label(str(row['points']),x+6,457,17,INK,35,True)
         label(best['reply'],38,484,22,PAPER,1160,True)
         label(self.notice or f'Снимка   {i+1} / {len(self.tapes)}',38,596,17,GREY)
+        self.button(911,584,327,41,'X    Извези видео   •   MP4',('export',i),r.KEY_X,size=20)
         self.button(38,635,320,49,'P   Пушти снимка',('replay',i),r.KEY_P)
         if result:
             self.button(372,635,416,49,'U   Друг противник',('state','setup'),r.KEY_U)
@@ -795,7 +991,7 @@ class Game:
                 self.button(741,635,493,49,'E   Следна',('page',1),r.KEY_E)
 
     def overlay(self):
-        box(122,139,1036,430,INK)
+        pasteup(122,139,1036,430)
         if self.pause=='leave':
             label('Остави го микрофонот?',166,221,36,GOLD,950,True)
             label('Y    Прекини без снимка      ESC    Продолжи',166,340,26)
@@ -814,6 +1010,12 @@ class Scene(Game):
     """Use the host window, audio level and letterboxed pointer coordinates."""
     def __init__(self,sim,data,site,seed):
         super().__init__()
+        if sim is not None:
+            self.city_site=self.hood=site
+            self.audio.style=site*3%len(STYLE)
+            self.stage.night=sim.clock.dark>.5
+            self.z=2.3
+            self.state='watch'
         self.target=r.load_render_texture(1280,720)
         r.set_texture_filter(self.target.texture,r.TEXTURE_FILTER_BILINEAR)
 
@@ -821,11 +1023,12 @@ class Scene(Game):
         self.audio.master=volume
 
     def frame(self,ui,dt):
-        if not dt:
+        if not dt and not self.export:
             self.pause='help'
         self.tick(dt)
         if self.quit:
             return False
+        exporting=self.export
         r.end_mode_2d()
         try:
             # Loading a crew renders the mural into its own texture first.
@@ -835,38 +1038,50 @@ class Scene(Game):
                 self.draw(ui)
             finally:
                 r.end_texture_mode()
+            if exporting:
+                self.capture(self.target.texture)
         finally:
             r.begin_mode_2d(ui.camera)
         r.draw_texture_rec(self.target.texture,(0,0,1280,-720),(0,0),r.WHITE)
+        self.progress()
         return True
 
     def close(self):
+        if self.export:
+            self.end_export(False)
         self.audio.close()
         self.stage.close()
         r.unload_render_texture(self.target)
 
 
 def main():
-    r.set_config_flags(r.FLAG_MSAA_4X_HINT)
-    r.init_window(1280,720,'Skopje 242 / Rap sandbox')
+    from sandboxes.runtime.manager import Canvas
+    r.set_config_flags(r.FLAG_MSAA_4X_HINT|r.FLAG_WINDOW_RESIZABLE)
+    r.init_window(1280,720,'Skopje 242 / Rap sandbox   •   F11 Fullscreen')
+    r.set_window_min_size(800,450)
     r.set_exit_key(0)
     r.set_target_fps(60)
     font.load()
-    game=Game()
+    game=Scene(None,None,'',1)
     game.opening()
     clock=time.perf_counter()
-    while not game.quit and not r.window_should_close():
-        now=time.perf_counter()
-        if not r.is_window_focused():
-            game.pause='help'
-        game.tick(min(.075,now-clock))
-        clock=now
-        r.begin_drawing()
-        game.draw()
-        r.end_drawing()
-    game.audio.close()
-    game.stage.close()
-    r.close_window()
+    try:
+        while not game.quit and not r.window_should_close():
+            if key(r.KEY_F11) or (alt_down() and r.is_key_pressed(r.KEY_ENTER)):
+                r.toggle_borderless_windowed()
+            now=time.perf_counter()
+            dt=min(.075,now-clock) if r.is_window_focused() else 0
+            clock=now
+            ui=Canvas()
+            r.begin_drawing()
+            r.clear_background((10,8,16,255))
+            r.begin_mode_2d(ui.camera)
+            game.frame(ui,dt)
+            r.end_mode_2d()
+            r.end_drawing()
+    finally:
+        game.close()
+        r.close_window()
 
 
 if __name__=='__main__':
