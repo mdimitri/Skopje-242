@@ -125,6 +125,15 @@ def render():
             r.end_drawing()
 
         frame('approach')
+        game.state='watch'
+        for tick in (8,21,34,47,274,310,356):
+            game.motion=game.beat=tick/30
+            game.stage.angle=.36
+            game.stage.distance=4.4
+            frame('trail'+str(tick))
+        game.stage.angle=game.motion=game.beat=0.
+        game.stage.distance=5.45
+        game.state='walk'
         game.z=1.8
         frame('walk')
         for state in ('watch','setup','songs'):
@@ -191,7 +200,7 @@ def render():
     assert y+h<600
     ui.x,ui.y=x+20,y+20
     r.begin_drawing()
-    assert panel(ui,'',list(GAMES),0)=='rap'
+    assert panel(ui,'',list(GAMES),list(GAMES).index('rap'))=='rap'
     r.rl_draw_render_batch_active()
     r.take_screenshot('tmp/rap-picker.png')
     r.end_drawing()
@@ -217,9 +226,6 @@ def render():
             scene.commit(0)
             assert scene.state=='reply'
             continue
-        scene.start()
-        scene.tick(8)
-        host()
         for i in (0,1,2):
             (x,y,w),_,_=scene.positions[i]
             host(x+w/2,y+10)

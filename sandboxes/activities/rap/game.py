@@ -24,6 +24,7 @@ LIME=(205,253,85,255)
 PINK=(255,116,132,255)
 GREY=(190,186,202,255)
 GOLD=(255,194,81,255)
+NEON=((38,238,244,255),(255,95,205,255),(183,138,255,255),(255,175,59,255))
 key=r.is_key_pressed
 
 
@@ -446,12 +447,16 @@ class Game:
                 top-=math.sin(math.pi*t)*12
             hover=x<=self.mouse[0]<x+w and y<=self.mouse[1]<y+h
             selected=i in self.b.used
-            tint=GOLD if hover else LIME if selected else (65,59,86,255)
-            r.draw_rectangle_rounded((left,top+3,width,h-3),.75,8,(92,124,39,255) if selected else (23,19,36,255))
-            r.draw_rectangle_rounded((left,top,width,h-3),.75,8,tint)
+            # Colour follows shuffled position only, never the grade.
+            accent=NEON[(i+self.hood+len(self.b.log))%len(NEON)]
+            tint=PAPER if hover else LIME if selected else tuple(c//6+11 for c in accent[:3])+(255,)
+            rim=LIME if selected else accent
+            r.draw_rectangle_rounded((left-2,top-2,width+4,h+3),.8,8,(*rim[:3],43))
+            r.draw_rectangle_rounded((left,top+3,width,h-3),.75,8,rim)
+            r.draw_rectangle_rounded((left+1,top+1,width-2,h-4),.75,8,tint)
             word=self.b.options[i]
             offset=max(9,(width-font.measure_text(word,size,True))/2)
-            label(word,left+offset,top+(h-size-5)/2,size,INK if hover or selected else PAPER,width-18,True)
+            label(word,left+offset,top+(h-size-5)/2,size,INK if hover or selected else accent,width-18,True)
             if hover and self.click:
                 self.action=('tile',i)
 

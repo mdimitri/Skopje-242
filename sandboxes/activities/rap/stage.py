@@ -393,12 +393,42 @@ class Stage:
             rot=turn@W[b][0]@g.rest[b].T
             matrices[j,:,:3]=rot
             matrices[j,:,3]=displacement+turn@W[b][1]-rot@g.J[b]
-        return matrices,turn@g.fist(W,'-1')+displacement,turn@np.array([.04,.082,-.087])
+        tips=None
+        if dance:
+            tips=np.array([turn@W[bone+side][1]+displacement
+                           for bone in ('hand','foot') for side in ('-1','1')])
+        return matrices,turn@g.fist(W,'-1')+displacement,turn@np.array([.04,.082,-.087]),tips
+
+    def streaks(self,i,x,z,yaw,tick,rate):
+        # Sample in dance time so the same arc survives focus, pauses and frame drops.
+        history=[self.pose(i,x,z,yaw,'dance',j%(16*rate)/rate,0)[3]
+                 for j in range(tick-round(rate*.36),tick+1)]
+        paths=np.array(history)
+        distances=np.linalg.norm(np.diff(paths,axis=0),axis=2)
+        for limb,path in enumerate(paths.transpose(1,0,2)):
+            ink=(74,242,255) if limb<2 else (255,187,47)
+            for k,(a,b) in enumerate(zip(path,path[1:])):
+                speed=distances[k,limb]*rate
+                if speed<.68:
+                    continue
+                u=(k+1)/(len(path)-1)
+                fade=min(1.,(speed-.68)*1.6)*u
+                width=.022*fade
+                r.draw_cylinder_ex(V(*a),V(*b),width*.77,width,6,(*ink,int(246*fade)))
+                # A slim second stroke and a short glint near the leading edge.
+                if not self.low and u>.28:
+                    for dy in (.049,-.041):
+                        if dy<0 and u<.56:
+                            continue
+                        lift=(0,dy*(1.6-u),0)
+                        r.draw_cylinder_ex(V(*(a+lift)),V(*(b+lift)),.004*fade,.008*fade,5,
+                                           (255,249,210,int(235*fade)))
 
     def person(self,i,x,z,yaw,role,beat,energy=0):
         rate=12 if self.low else 30
-        frame=round(beat*rate)/rate % (16 if role=='dance' else 4)
-        matrices,fist,axis=self.pose(i,x,z,yaw,role,frame,energy)
+        tick=round(beat*rate)
+        frame=tick%((16 if role=='dance' else 4)*rate)/rate
+        matrices,fist,axis,_=self.pose(i,x,z,yaw,role,frame,energy)
         r.set_shader_value_v(self.shader,self.loc['bones'],r.ffi.cast('void *',r.ffi.from_buffer(matrices)),
                              r.SHADER_UNIFORM_VEC4,3*len(h.BONES))
         for radius in (.36,.29,.21):
@@ -408,6 +438,8 @@ class Stage:
             r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
         self.mode(1,0,.037*self.level if role=='mic' else .014*(1+math.sin(beat*math.tau*3)) if role=='box' else 0)
         r.draw_model(self.models[i],(0,0,0),1,r.WHITE)
+        if role=='dance':
+            self.streaks(i,x,z,yaw,tick,rate)
         if role=='mic':
             tip=fist+axis
             rod(fist-axis*1.35,tip,.024,BLACK)

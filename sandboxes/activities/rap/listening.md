@@ -46,4 +46,3 @@ Each song links to displayed lyrics or a video description containing lyrics. Op
 - For the crew handoff, compare the verse changes on [Сум бил](https://lyrics.az/legijata/-/legijata-sum-bil.html) and [Маалска математика](https://lyrics.az/index.php/zad-agolot/chuvaj-go-vistinko-volu-1/maalska-matematika.html). Give each MC a different stake in the same neighbourhood story.
 - Compare the memory in [L.D.](https://ldpistol.blogspot.com/) with the conversation in [Слепото срце](https://forum.kajgana.com/threads/makedonski-tekstovi-od-vashi-omileni-pesni.3092/page-30). Let one local object do two jobs. A bus ticket might become proof of a missed date.
 - Try the compact sound patterns in [Шок рап](https://lyrics.az/str2/strajk-i-blazej/shok-rap.html) as a listening exercise for hard mode. A wrong answer can echo the sound while missing the point.
-
