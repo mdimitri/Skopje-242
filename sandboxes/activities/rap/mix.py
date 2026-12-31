@@ -5,7 +5,16 @@ import numpy as np
 import pyray as r
 import sounddevice as sd
 import speech
+import hero_names
+import vehicles
 from battle import HERE
+
+
+def speaker(key,name):
+    base=hero_names.NAMES.get(key)
+    if base is None:
+        base=vehicles.PED_NAMES[vehicles.PED_IDS.index(key)]
+    return base+'#'+name
 
 
 def decode(path):
@@ -41,7 +50,8 @@ class Mix:
 
     def cue(self,name):
         if self.stream and not self.mute:
-            self.pending.put([self.data[name],0])
+            audience=name in ("crowd","wow","woo")
+            self.pending.put([self.data[name],0,.24 if audience else .57])
 
     def mic(self,text,who,seconds):
         phrase=(text,who)
@@ -85,9 +95,9 @@ class Mix:
         while not self.pending.empty():
             self.events.append(self.pending.get())
         for event in self.events:
-            data,offset=event
+            data,offset,gain=event
             chunk=data[offset:offset+count]
-            mix[:len(chunk)]+=chunk*.57
+            mix[:len(chunk)]+=chunk*gain
             event[1]+=count
         self.events=[e for e in self.events if e[1]<len(e[0])]
         out[:,0]=np.tanh(mix)*self.gain*(not self.mute)

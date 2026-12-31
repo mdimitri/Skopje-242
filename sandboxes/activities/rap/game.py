@@ -12,7 +12,7 @@ import pyray as r
 import font
 from battle import Battle, CREWS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words
 from stage import Stage
-from mix import Mix
+from mix import Mix, speaker
 
 SAVE=ROOT/'output'/'rap'/'tapes.json'
 INK=(16,14,25,244)
@@ -56,8 +56,8 @@ class Game:
         self.notice=''
         self.warm=True
         self.prefetched=None
-        self.audio.speech.prefetch(HOOKS[0][0],'fitka')
-        self.audio.speech.prefetch(HOOKS[0][1],'fitka')
+        self.audio.speech.prefetch(HOOKS[0][0],speaker('fitka',self.name(0)))
+        self.audio.speech.prefetch(HOOKS[0][1],speaker('fitka',self.name(0)))
 
     @property
     def crew(self):
@@ -278,7 +278,7 @@ class Game:
             text='Ај од клупа на микрофон!' if self.warm else setlist[bar]
             if not self.warm and bar<3 and self.prefetched!=(song,bar,turn):
                 self.prefetched=(song,bar,turn)
-                self.audio.speech.prefetch(setlist[bar+1],self.stage.keys[rival])
+                self.audio.speech.prefetch(setlist[bar+1],speaker(self.stage.keys[rival],self.name(rival)))
             left=4-self.beat%4
         elif state in ('call','reply'):
             text=self.b.call if state=='call' else self.last['reply']
@@ -286,11 +286,11 @@ class Game:
         elif state=='replay':
             text=self.tapes[self.pick]['log'][self.cursor]['reply' if speaking else 'call']
             left=6-self.age%6
-        who=self.stage.keys[8 if speaking else rival]
+        who=speaker(self.stage.keys[8],'player') if speaking else speaker(self.stage.keys[rival],self.name(rival))
         self.audio.mic('' if self.warm else text,who,left*60/self.audio.bpm)
         if state=='call' and self.prefetched!=self.b.best:
             self.prefetched=self.b.best
-            self.audio.speech.prefetch(self.b.best,self.stage.keys[8])
+            self.audio.speech.prefetch(self.b.best,speaker(self.stage.keys[8],'player'))
         if ambient:
             box(18,493,1244,209,INK)
             label(self.name(rival)+'   /   '+data[0],39,505,21,GOLD,770,True)

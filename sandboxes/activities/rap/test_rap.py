@@ -61,6 +61,10 @@ def rules():
 
 def render():
     from game import Game, r, font
+    from stage import FEMALE, MALE
+    from mix import speaker, speech
+    for model in FEMALE+MALE:
+        assert speech.profile(speaker(model,'mc'))['g']==('f' if model in FEMALE else 'm'), model
     import numpy as np
     r.set_config_flags(r.FLAG_WINDOW_HIDDEN|r.FLAG_MSAA_4X_HINT)
     r.init_window(1280,720,'Rap QC')
