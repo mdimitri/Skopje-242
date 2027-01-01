@@ -36,6 +36,7 @@ class Take:
         self.lines=[None]*count
         self.index=0
         self.offset=0
+        self.grid=30000
         self.waiting=position
 
     @property
@@ -61,7 +62,7 @@ class Take:
             if self.offset==0:
                 # First output sample on or after the boundary, even inside a block
                 # where a previous line just ended (including a 2000-frame export).
-                beat=(int((t[start]-step)//30000)+1)*30000
+                beat=(int((t[start]-step)//self.grid)+1)*self.grid
                 start=max(start,int(np.searchsorted(t,beat)))
                 if start==len(t):
                     break

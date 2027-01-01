@@ -238,6 +238,8 @@ class Game:
             if key(r.KEY_ESCAPE):
                 self.end_export(False)
                 return
+            if self.export.waiting is not None:
+                return
             self.update_clock(1/24)
             if self.state!='replay':
                 self.end_export(True)
@@ -379,7 +381,17 @@ class Game:
         elif state=='replay' and not self.audio.busy:
             row=self.tapes[self.pick]['log'][self.cursor]
             line=row['reply' if self.replay_answer else 'call']
-            if self.age<self.reading_beats(line) or (self.replay_answer and not self.applause(row)):
+            if self.export:
+                # The last vocal block ends the shot. Silent exports keep a short caption beat.
+                if not self.export.voiced and self.age<max(2,len(line.split())*.36):
+                    self.advance_scene(max(0,self.beat-previous))
+                    return
+                if self.replay_answer:
+                    self.audio.reaction(row['quality'],row.get('speed',0),row['comeback'])
+                    self.stage.response=(row['quality'],self.motion)
+                elif row['quality']==2:
+                    self.audio.ui('go')
+            elif self.age<self.reading_beats(line) or (self.replay_answer and not self.applause(row)):
                 self.advance_scene(max(0,self.beat-previous))
                 return
             self.break_end=None
@@ -480,7 +492,7 @@ class Game:
         if tag=='export':
             from sandboxes.activities.rap.video import Export
             try:
-                self.export=Export(ROOT/'rap battles',self.audio)
+                self.export=Export(ROOT/'rap battles',self.audio,self.tapes[arg]['log'])
             except (OSError,AttributeError) as exc:
                 print(exc)
                 self.notice='Провери ги Media Foundation и просторот за видеото.'
@@ -572,11 +584,16 @@ class Game:
             player=(-.94,0,None,87 if state=='watch' else 115,0.)
         speaking=state=='reply' and self.last['quality']>=0 or state=='replay' and self.replay_answer
         energy=state=='reply' and self.last['quality']==2 or state=='result' and self.tapes[-1]['won']
+        self.stage.cut_fx=0.
         self.stage.shot=None
         if state=='replay':
             row=self.tapes[self.pick]['log'][self.cursor]
             performed=row['reply' if speaking else 'call']
             age=self.age if self.reading_beats(performed)>=12 else min(self.age,7.99)
+            if self.export:
+                energy=speaking and row['quality']==2
+                age=self.age*1.6
+                self.stage.cut_fx=math.exp(-self.age*4)+.20*math.exp(-(self.beat%1)*8)
             self.stage.shot=(self.cursor,speaking,age)
         elif state=='watch':
             # Give a handoff room to finish before pushing in on the next MC.
@@ -1279,7 +1296,7 @@ class Scene(Game):
                 self.draw(ui,resolve)
             finally:
                 r.end_texture_mode()
-            if exporting:
+            if exporting and exporting.ready(self.audio):
                 self.capture(self.target.texture)
         finally:
             r.begin_mode_2d(ui.camera)

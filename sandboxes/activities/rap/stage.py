@@ -384,7 +384,7 @@ class Lens:
         r.rl_framebuffer_attach(self.frame.id,self.depth.id,r.RL_ATTACHMENT_DEPTH,r.RL_ATTACHMENT_TEXTURE2D,0)
         self.shader=r.load_shader(r.ffi.NULL,str(HERE/'lens.fs'))
         self.ready=r.rl_framebuffer_complete(self.frame.id) and self.shader.id!=r.rl_get_shader_id_default()
-        self.loc={k:r.get_shader_location(self.shader,k) for k in ('lens','sceneDepth','aperture')}
+        self.loc={k:r.get_shader_location(self.shader,k) for k in ('lens','sceneDepth','aperture','cutFX')}
         r.set_texture_filter(self.frame.texture,r.TEXTURE_FILTER_BILINEAR)
         r.set_texture_wrap(self.frame.texture,r.TEXTURE_WRAP_CLAMP)
         r.set_texture_wrap(self.depth,r.TEXTURE_WRAP_CLAMP)
@@ -408,6 +408,7 @@ class Lens:
         values=[r.rl_get_cull_distance_near(),r.rl_get_cull_distance_far(),limit,5.-2.4*tight]
         r.begin_shader_mode(self.shader)
         r.set_shader_value(self.shader,self.loc['lens'],r.ffi.new('float[]',values),r.SHADER_UNIFORM_VEC4)
+        r.set_shader_value(self.shader,self.loc['cutFX'],r.ffi.new('float[]',[stage.cut_fx]),r.SHADER_UNIFORM_FLOAT)
         r.set_shader_value(self.shader,self.loc['aperture'],r.ffi.new('float[]',[3.7+1.6*tight]),r.SHADER_UNIFORM_FLOAT)
         r.set_shader_value_texture(self.shader,self.loc['sceneDepth'],self.depth)
         r.draw_texture_rec(self.frame.texture,(0,0,1280,-720),(0,0),r.WHITE)
@@ -444,6 +445,7 @@ class Stage:
         self.fans={}
         self.bags={}
         self.slow_motion=False
+        self.cut_fx=0.
         self.shot=None
         self.heads={}
         self.performer=V(.94,1.46,0.)
@@ -841,6 +843,7 @@ class Stage:
         camera=r.Camera3D(eye,aim,UP,43,0)
         if self.auto and self.shot is not None:
             camera=replay_camera(*self.shot)
+            camera.fovy*=1.-.145*self.cut_fx
         self.camera=camera
         r.begin_mode_3d(camera)
         r.set_shader_value(self.shader,self.loc['eye'],r.ffi.new('float[]',[camera.position.x,camera.position.y,camera.position.z]),r.SHADER_UNIFORM_VEC3)
