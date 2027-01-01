@@ -5,19 +5,25 @@ from types import SimpleNamespace
 import time
 import numpy as np
 import pyray as r
+import font
 from tools.promo.mp4 import Writer
 
 
+W,H,FPS=1920,1080,30
+
+
 class Export:
-    def __init__(self,folder,audio,log):
+    def __init__(self,folder,audio):
         folder.mkdir(parents=True,exist_ok=True)
         self.path=folder/(datetime.now().strftime("Rap-%Y%m%d-%H%M%S-%f")+".mp4")
         self.tmp=self.path.with_suffix(".partial.mp4")
-        # Reserve space for 192 kb/s AAC and encoder variation.
-        seconds=sum(max(2.5,len(line.split())*.48) for row in log
-                    for part in ('call','reply') for line in row[part].splitlines())
-        rate=int(205_000_000/max(seconds,1))-192_000
-        self.writer=Writer(str(self.tmp),1280,720,24,max(400_000,min(rate,5_000_000)))
+        self.writer=Writer(str(self.tmp),W,H,FPS,12_000_000)
+        self.small=r.load_render_texture(W,H)
+        # Captions are drawn at 4K, so swap in a larger glyph atlas for the clip.
+        self.fonts,self.base=dict(font._fonts),font.BASE
+        font._fonts.clear()
+        font.BASE=96
+        font.load()
         self.waiting=None
         self.voiced=False
         self.stream=audio.stream
@@ -50,13 +56,16 @@ class Export:
         return True
 
     def frame(self,audio,texture):
-        image=r.load_image_from_texture(texture)
+        r.begin_texture_mode(self.small)
+        r.draw_texture_pro(texture,(0,0,texture.width,-texture.height),(0,0,W,H),(0,0),0,r.WHITE)
+        r.end_texture_mode()
+        image=r.load_image_from_texture(self.small.texture)
         try:
-            rgba=np.frombuffer(r.ffi.buffer(image.data,1280*720*4),np.uint8).reshape(720,1280,4)
+            rgba=np.frombuffer(r.ffi.buffer(image.data,W*H*4),np.uint8).reshape(H,W,4)
             self.writer.video(rgba[::-1,:,:3])
         finally:
             r.unload_image(image)
-        sound=np.zeros((2000,1),'f')
+        sound=np.zeros((48000//FPS,1),'f')
         audio.fill(sound,len(sound),None,None,demo=True)
         self.writer.audio(sound.repeat(2,axis=1))
 
@@ -64,23 +73,14 @@ class Export:
         try:
             self.writer.close()
             if save:
-                if self.tmp.stat().st_size>30_000_000:
-                    import shutil, subprocess
-                    if shutil.which('ffmpeg'):
-                        small=self.tmp.with_suffix('.small.mp4')
-                        try:
-                            rate=int(212_000_000*24/self.writer.vt)-128_000
-                            subprocess.run(['ffmpeg','-v','error','-y','-i',str(self.tmp),
-                                            '-c:v','libx264','-preset','veryfast','-b:v',str(max(150000,rate)),
-                                            '-c:a','aac','-b:a','128k',str(small)],
-                                           creationflags=subprocess.CREATE_NO_WINDOW,check=True)
-                            small.replace(self.tmp)
-                        except subprocess.CalledProcessError as exc:
-                            raise OSError('MP4 compression failed') from exc
-                        finally:
-                            small.unlink(missing_ok=True)
                 self.tmp.replace(self.path)
         finally:
+            r.unload_render_texture(self.small)
+            for face in font._fonts.values():
+                r.unload_font(face)
+            font._fonts.clear()
+            font._fonts.update(self.fonts)
+            font.BASE=self.base
             audio.stream=self.stream
             audio.master=self.master
             audio.phrase=audio.take=None

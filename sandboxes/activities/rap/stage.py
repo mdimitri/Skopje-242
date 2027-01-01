@@ -377,10 +377,10 @@ def replay_camera(index,answer,age):
 
 class Lens:
     """The host draws the HUD onto its own target after this depth-aware pass."""
-    def __init__(self):
+    def __init__(self,w=1280,h=720):
         from present import _color_target
-        self.frame=_color_target(1280,720)
-        self.depth=r.Texture(r.rl_load_texture_depth(1280,720,False),1280,720,1,19)
+        self.frame=_color_target(w,h)
+        self.depth=r.Texture(r.rl_load_texture_depth(w,h,False),w,h,1,19)
         r.rl_framebuffer_attach(self.frame.id,self.depth.id,r.RL_ATTACHMENT_DEPTH,r.RL_ATTACHMENT_TEXTURE2D,0)
         self.shader=r.load_shader(r.ffi.NULL,str(HERE/'lens.fs'))
         self.ready=r.rl_framebuffer_complete(self.frame.id) and self.shader.id!=r.rl_get_shader_id_default()
@@ -411,7 +411,8 @@ class Lens:
         r.set_shader_value(self.shader,self.loc['cutFX'],r.ffi.new('float[]',[stage.cut_fx]),r.SHADER_UNIFORM_FLOAT)
         r.set_shader_value(self.shader,self.loc['aperture'],r.ffi.new('float[]',[3.7+1.6*tight]),r.SHADER_UNIFORM_FLOAT)
         r.set_shader_value_texture(self.shader,self.loc['sceneDepth'],self.depth)
-        r.draw_texture_rec(self.frame.texture,(0,0,1280,-720),(0,0),r.WHITE)
+        w,h=self.frame.texture.width,self.frame.texture.height
+        r.draw_texture_rec(self.frame.texture,(0,0,w,-h),(0,0),r.WHITE)
         r.end_shader_mode()
 
 

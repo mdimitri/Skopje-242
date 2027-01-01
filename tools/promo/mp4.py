@@ -134,9 +134,9 @@ class Writer:
 
     def video(self, rgb):
         """rgb: (h, w, 3) uint8, top row first."""
-        r, g, b = (rgb[..., i].astype(np.int32) for i in range(3))
+        r, g, b = (rgb[..., i].astype(np.uint16) for i in range(3))     # sums stay below 65536
         y = ((47 * r + 157 * g + 16 * b + 128) >> 8) + 16
-        r2, g2, b2 = ((a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) >> 2 for a in (r, g, b))
+        r2, g2, b2 = (((a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) >> 2).astype(np.int16) for a in (r, g, b))
         uv = np.empty((self.h // 2, self.w), np.uint8)
         uv[:, 0::2] = ((-26 * r2 - 87 * g2 + 112 * b2 + 128) >> 8) + 128
         uv[:, 1::2] = ((112 * r2 - 102 * g2 - 10 * b2 + 128) >> 8) + 128

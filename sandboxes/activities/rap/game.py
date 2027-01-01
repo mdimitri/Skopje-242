@@ -17,6 +17,7 @@ from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS,
 from sandboxes.activities.rap.stage import Stage, Lens
 from sandboxes.activities.rap.breaking import ease
 from sandboxes.activities.rap.mix import Mix, speaker
+from sandboxes.activities.rap.video import Export, FPS
 
 SAVE=ROOT/'output'/'rap'/'tapes.json'
 INK=(16,14,25,244)
@@ -93,9 +94,9 @@ def pasteup(x,y,w,h):
             r.draw_circle(int(off),int(y+length),2.2,ink)
     for j in range(7):
         for k in range(19):
-            r.draw_circle(int(x+w-9-k*8),int(y+6+j*8),max(.5,2.4-k*.1), (76,56,112,160))
+            r.draw_circle(int(x+w-9-k*8),int(y+6+j*8),max(.5,2.4-k*.1), (76,56,112,90))
     for i,ink in enumerate((NEON[1],NEON[0],LIME)):
-        r.draw_line_ex((x+13+i*11,y-3),(x+3+i*11,y+17),5,ink)
+        r.draw_line_ex((x+15+i*11,y-13),(x+8+i*11,y+2),5,ink)
 
 
 def tile_rows(options):
@@ -128,6 +129,7 @@ class Game:
         self.read_hold=False
         self.slow=self.untimed=False
         self.dof=True
+        self.detail=1.
         self.all_lines=False
         self.volume=0
         self.format_step=False
@@ -214,6 +216,11 @@ class Game:
         except OSError:
             self.notice='Снимката останува само во оваа сесија.'
 
+    def leave(self):
+        self.state='setup'
+        self.read_hold=False
+        self.pause=''
+
     def call_reaction(self):
         # Give the opponent an occasional whoop or a quiet listening gesture.
         if random.random()<.42:
@@ -240,7 +247,7 @@ class Game:
                 return
             if self.export.waiting is not None:
                 return
-            self.update_clock(1/24)
+            self.update_clock(1/FPS)
             if self.state!='replay':
                 self.end_export(True)
             return
@@ -273,9 +280,7 @@ class Game:
             else:
                 self.state='setup'
         if self.pause=='leave' and key(r.KEY_Y):
-            self.state='setup'
-            self.read_hold=False
-            self.pause=''
+            self.leave()
         if key(r.KEY_G) and self.state=='answer' and not self.read_hold:
             self.audio.ui('help')
             self.hint=not self.hint
@@ -490,9 +495,8 @@ class Game:
     def act(self,action):
         tag,arg=action
         if tag=='export':
-            from sandboxes.activities.rap.video import Export
             try:
-                self.export=Export(ROOT/'rap battles',self.audio,self.tapes[arg]['log'])
+                self.export=Export(ROOT/'rap battles',self.audio)
             except (OSError,AttributeError) as exc:
                 print(exc)
                 self.notice='Провери ги Media Foundation и просторот за видеото.'
@@ -509,6 +513,7 @@ class Game:
                 self.approach=0.
                 self.moving=False
             self.state=arg
+            self.notice=''
             self.age=0
             self.cursor=self.hood if arg=='songs' else len(self.tapes)-1 if arg=='shelf' else 0
             if arg=='songs':
@@ -538,6 +543,7 @@ class Game:
             self.first=arg
             self.state='setup'
         elif tag=='page':
+            self.notice=''
             self.cursor+=arg
         elif tag=='replay':
             self.break_end=None
@@ -609,6 +615,14 @@ class Game:
             r.end_texture_mode()
             r.begin_texture_mode(self.target)
             self.lens.resolve(self.stage)
+        # 3D fills the whole target. The HUD keeps its 1280 x 720 layout on top.
+        r.begin_mode_2d(r.Camera2D((0,0),(0,0),0,self.detail))
+        try:
+            self.hud(state,ambient,turn,rival,speaking,preview)
+        finally:
+            r.end_mode_2d()
+
+    def hud(self,state,ambient,turn,rival,speaking,preview):
         if self.focus_mix:
             shade=(14,9,38,round(138*self.focus_mix))
             r.draw_rectangle_gradient_h(0,0,350,720,shade,r.BLANK)
@@ -812,7 +826,7 @@ class Game:
         notes=('Избери еден од четири стиха','Избери пар стихови','Нареди ги зборовите','Нареди четири стиха')
         for i,mode in enumerate(MODES):
             x=40+302*i
-            self.button(x,468,289,61,str(i+4)+'   '+mode,('mode',i),52+i,i==self.mode,24)
+            self.button(x,468,289,61,str(i+1)+'   '+mode,('mode',i),49+i,i==self.mode,24)
             label(notes[i],x+4,536,19,PAPER,282)
         best=max((t['score'] for t in self.tapes if (t['hood'],t['rival'],t['mode'])==
                   (self.hood,self.rival,self.mode)),default=0)
@@ -985,7 +999,7 @@ class Game:
             self.finish_line(remaining)
             return
         rows=tile_rows(b.options)
-        y=702-71-41*len(rows)
+        y=695-71-41*len(rows)
         self.lyrics(y-3)
         pasteup(18,y,1244,710-y)
         color=PINK if remaining<.25 else LIME
@@ -1166,16 +1180,14 @@ class Game:
         label(f'+{points}',1110+shake,top+10,size,color,129,True)
         box(990,top+23,103,10,CARD)
         box(990,top+23,103*speed*(1-fade),10,color)
-        show_call=q==2
-        other=self.name(self.rival) if show_call else 'ПРОБАЈ ВАКА'
-        reference=row['call' if show_call else 'best']
+        # The call, then the hit. After a miss, the reply and the line that would have landed.
+        pair=((self.name(self.rival),row['call']),('ТИ',row['reply'])) if q==2 else (('ТИ',row['reply'] or '…'),('ПРОБАЈ ВАКА',row['best']))
         if self.mode==3:
-            label('ТИ',38,top+51,19,GREY,540,True)
-            label(other,648,top+51,19,GREY,565,True)
-            label(row['reply'],38,top+74,22,PAPER,590,True)
-            label(reference,648,top+74,22,LIME,590,True)
+            for i,(name,text) in enumerate(pair):
+                label(name,38+610*i,top+51,19,GREY,565,True)
+                label(text,38+610*i,top+74,22,LIME if i else PAPER,590,True)
         else:
-            for i,(name,line) in enumerate((('ТИ',row['reply']),(other,reference))):
+            for i,(name,line) in enumerate(pair):
                 y=top+55+i*(64 if self.mode==1 else 36)
                 label(name,38,y+3,19,GREY,169,True)
                 label(line,218,y,25,LIME if i else PAPER,1010,True)
@@ -1200,13 +1212,14 @@ class Game:
         label(('ПОБЕДА' if t['won'] else 'РЕВАНШ?')+f"   /   {t['score']}    •    "+crew[0]+
               '   ×   '+crew[t['rival']+1].split(':')[0]+'    /    '+MODES[t['mode']],38,395,29,LIME,1180,True)
         best=max(t['log'],key=lambda a:a['points'])
-        label('Клупата памти   /   '+best['title'],38,448,18,GOLD,387,True)
+        step=min(74,1202/len(t['log']))
         for k,row in enumerate(t['log']):
-            x=435+k*50
-            box(x,453,46,30,(PINK,GOLD,LIME,GREY)[row['quality']])
-            label(str(row['points']),x+6,457,17,INK,35,True)
-        label(best['reply'],38,484,22,PAPER,1160,True)
-        label(self.notice or f'Снимка   {i+1} / {len(self.tapes)}',38,596,17,GREY)
+            x=38+k*step
+            box(x,436,step-5,25,(PINK,GOLD,LIME,GREY)[row['quality']])
+            label(str(row['points']),x+(step-5-font.measure_text(str(row['points']),17,True))/2,438,17,INK,step-9,True)
+        label('Клупата памти   /   '+best['title'],38,469,18,GOLD,1180,True)
+        label(best['reply'],38,493,21,PAPER,860,True)
+        label(self.notice or f'Снимка   {i+1} / {len(self.tapes)}',38,601,17,GREY,860)
         self.button(911,584,327,41,'X    Извези видео   •   MP4',('export',i),r.KEY_X,size=20)
         self.button(38,635,320,49,'P   Пушти снимка',('replay',i),r.KEY_P)
         if result:
@@ -1247,17 +1260,27 @@ class Game:
                     self.pause=''
             return
         if self.pause=='leave':
-            label('Остави го микрофонот?',166,221,36,GOLD,950,True)
-            label('Y    Прекини без снимка      ESC    Продолжи',166,340,26)
+            label('Остави го микрофонот?',200,192,37,GOLD,880,True)
+            label('Тековниот дуел ќе се прекине без снимка.',200,254,22,PAPER)
+            self.button(200,302,420,60,'ESC   Продолжи',('resume',0),selected=True,size=25)
+            self.button(660,302,420,60,'Y   Прекини',('leave',0),size=25)
+            if self.action:
+                if self.action[0]=='leave':
+                    self.leave()
+                self.pause=''
             return
-        label('ОД КЛУПА ДО МИКРОФОН',166,176,35,LIME,950,'cond')
+        label('ОД КЛУПА ДО МИКРОФОН',166,160,35,LIME,950,'cond')
         label('Фати ја поентата, па римата. Брз точен одговор носи до 120 поени.\n'
-              '1–4 или клик за одговор. Кликни зборови за стих или 4 стиха за строфа.\n'
-              'Клик врз избран збор или стих го враќа назад. ENTER за потврда.\n'
-              'T   Нормално, двојно или без рок     M   Тишина     V   Глас     B   Бит\n'
-              '← →   Камера     Тркалце   Зум     C   Движење     R   Почетен поглед\n'
-              'O   Фокус     L   Детали     N   Ден и ноќ     H   Продолжи',166,247,23,PAPER,940)
-        label('SPACE   Пауза за читање     G   Помош     TAB   Сите стихови',166,477,23,GOLD,950,True)
+              'Кликни ги зборовите по ред, или четири стиха за строфа.\n'
+              'Клик врз избран збор или стих го враќа назад.',166,213,22,PAPER,940)
+        for i,(code,what) in enumerate((('1 – 4','Одговор'),('ENTER','Потврди'),('SPACE','Пауза'),('G','Помош'),('TAB','Сите стихови'),
+                                        ('T','Време'),('M','Без звук'),('V','Глас'),('B','Бит'),('N','Ден и ноќ'),
+                                        ('← →','Камера'),('Тркалце','Зум'),('C','Движење'),('R','Почетен поглед'),('O / L','Фокус / детали'))):
+            x,y=166+322*(i//5),311+38*(i%5)
+            sticker(x,y,92,31,CARD,NEON[i//5])
+            label(code,x+(92-font.measure_text(code,17,True))/2,y+4,17,PAPER,88,True)
+            label(what,x+104,y+3,20,GREY,205)
+        label('H   Продолжи',166,521,22,GOLD,950,True)
 
 
 class Scene(Game):
@@ -1272,8 +1295,17 @@ class Scene(Game):
             self.state='watch'
         else:
             self.opening()
-        self.lens=Lens()
-        self.target=r.load_render_texture(1280,720)
+        self.lens=self.target=None
+        self.resize(1.)
+
+    def resize(self,detail):
+        if self.target:
+            self.lens.close()
+            r.unload_render_texture(self.target)
+        self.detail=detail
+        w,h=round(1280*detail),round(720*detail)
+        self.lens=Lens(w,h)
+        self.target=r.load_render_texture(w,h)
         r.set_texture_filter(self.target.texture,r.TEXTURE_FILTER_BILINEAR)
 
     def prepare(self,volume):
@@ -1286,8 +1318,12 @@ class Scene(Game):
         if self.quit:
             return False
         exporting=self.export
+        # Draw at window resolution with spare pixels for smooth edges. Clips use 4K, halved to 1080p.
+        detail=3. if exporting else min(3.,max(1.,ui.scale)*(1. if self.stage.low else 1.5))
         r.end_mode_2d()
         try:
+            if abs(detail-self.detail)>.01:
+                self.resize(detail)
             # Loading a crew renders the mural into its own texture first.
             self.stage.load(self.hood)
             resolve=self.lens.ready and self.dof and not self.stage.low
@@ -1300,7 +1336,8 @@ class Scene(Game):
                 self.capture(self.target.texture)
         finally:
             r.begin_mode_2d(ui.camera)
-        r.draw_texture_rec(self.target.texture,(0,0,1280,-720),(0,0),r.WHITE)
+        w,h=self.target.texture.width,self.target.texture.height
+        r.draw_texture_pro(self.target.texture,(0,0,w,-h),(0,0,1280,720),(0,0),0,r.WHITE)
         self.progress()
         return True
 
