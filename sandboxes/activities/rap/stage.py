@@ -10,8 +10,8 @@ import gl3d
 import vehicles
 import heromesh as h
 
-from sandboxes.activities.rap.paint import paint
-from sandboxes.activities.rap import breaking, sidelines
+from sandboxes.activities.rap.paint import PANEL, backdrop, paint
+from sandboxes.activities.rap import breaking, sidelines, pitbull
 from sandboxes.activities.rap.breaking import ease
 from sandboxes.activities.rap.street import PAINT, details, furniture, unit_box, deck, rod, BLACK, GOLD, RED, STEEL
 from sandboxes.activities.rap.battle import HERE, CREWS
@@ -316,16 +316,16 @@ def mural(hood,target):
     for i in range(7600):
         x,y=rng.randrange(1024),rng.randrange(256)
         r.draw_rectangle(x,y,rng.randrange(1,13),rng.randrange(1,5),(21,20,20,rng.randrange(12,65)))
-    for i in range(9):
-        r.draw_line_ex((rng.randrange(1024),233),(rng.randrange(1024),18),rng.randrange(5,27),
-                       (*PAINT[(hood+i)%6],192))
-    for i in range(36):
-        r.draw_rectangle(rng.randrange(100,920),147,rng.randrange(1,6),rng.randrange(30,99),BLACK)
+    accent=backdrop(hood)
     name=CREWS[hood][0].upper()
     size=min(185,94000/max(1,font.measure_text(name,100,'cond')))
     x=(1024-font.measure_text(name,size,'cond'))/2
-    for dx,dy,col in [(12,19,BLACK),(-6,-4,BLACK),(6,-4,BLACK),(0,8,RED),(0,0,GOLD)]:
+    for dx,dy,col in ((16,23,accent),(13,19,BLACK),(7,12,BLACK),(-7,1,BLACK),
+                      (7,-3,BLACK),(0,-7,BLACK),(0,7,RED),(0,0,GOLD)):
         font.draw_text(name,x+dx,116-size*.55+dy,size,col,'cond')
+    for _ in range(2200):
+        u,v=rng.randrange(1024),rng.randrange(256)
+        r.draw_rectangle(u,v,rng.randrange(1,6),rng.randrange(1,4),(43,38,34,rng.randrange(22,108)))
     r.end_texture_mode()
     pos=np.array([[-3,.60,-4.8],[3,.60,-4.8],[3,2.10,-4.8],[-3,2.10,-4.8]])
     ids=[0,1,2,0,2,3]
@@ -420,9 +420,10 @@ class Stage:
         self.shader=r.load_shader(str(HERE/'stage.vs'),str(HERE/'stage.fs'))
         self.loc={s:r.get_shader_location(self.shader,s) for s in ('mode','eye','bones')}
         self.atlas=gl3d.ped_atlas(3)
-        self.stencil=r.load_render_texture(768,768)
+        self.stencil=r.load_render_texture(PANEL if city else 3*PANEL,PANEL)
         self.paint=None if city else r.load_render_texture(1024,256)
         self.models=[]
+        self.dog=None
         self.hood=-1
         self.night=False
         self.low=False
@@ -440,11 +441,17 @@ class Stage:
         self.heads={}
         self.performer=V(.94,1.46,0.)
 
-    def close(self):
+    def unload_cast(self):
         self.pose.cache_clear()
+        if self.dog:
+            r.unload_model(self.dog)
+            self.dog=None
         if self.models:
             for model in self.models+([] if self.city else [self.world,self.wall]):
                 r.unload_model(model)
+
+    def close(self):
+        self.unload_cast()
         r.unload_render_texture(self.stencil)
         if not self.city:
             r.unload_render_texture(self.paint)
@@ -454,11 +461,9 @@ class Stage:
     def load(self,hood):
         if self.hood==hood and self.tier==(1 if self.low else 2):
             return
-        if self.models:
-            for model in self.models+([] if self.city else [self.world,self.wall]):
-                r.unload_model(model)
-        self.pose.cache_clear()
+        self.unload_cast()
         if self.hood!=hood:
+            paint(hood,self.stencil)
             self.phrase=-1
             self.routines.clear()
             self.fans.clear()
@@ -476,7 +481,8 @@ class Stage:
             self.keys.append(pools['mf'[i%2]].pop())
             colors.append((hood+3*i+1)%9)
         self.models=[actor(k,self.shader,self.atlas,self.tier,t) for k,t in zip(self.keys,colors)]
-        paint(hood,self.stencil)
+        if hood%5 in (0,1,3):
+            self.dog=pitbull.build(hood,self.shader,self.low)
         if self.city:
             return
         self.world=courtyard(hood,self.shader)
@@ -787,10 +793,10 @@ class Stage:
             beat=motion+hood*1.65
             fist=self.person(9,x,z,132 if ground else 180,'ground' if ground else 'writer',beat)
             sidelines.spray(fist,x+.37 if ground else x,z,ground,beat,hood)
-        if hood%5 in (0,1,3):
+        if self.dog:
             beat=motion+hood*.7
             fist=self.person(10,-3.65,.95,68,'trainer',beat)
-            sidelines.dog(fist,-2.62,1.39,-1,beat,hood)
+            pitbull.draw(self,fist,beat)
 
     def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0,preview=False):
         self.level=level

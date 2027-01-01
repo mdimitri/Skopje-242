@@ -21,7 +21,9 @@ void main(){
     dye=vertexColor;
     uv=vertexTexCoord;
     if(mode.x>0.5){
-        vec4 t=vertexTangent;
+        // The dog's rigid sections carry a single joint index in UV.x.
+        vec4 t=mode.x>1.5 ? vec4(uv.xx,0.,0.) : vertexTangent;
+        if(mode.x>1.5) uv=vertexPosition.xy+vertexPosition.z*vec2(.18,.71);
         mat4x3 r=joint(int(t.x))*(1.-t.z)+joint(int(t.y))*t.z;
         p=r*vec4(p-vec3(0,t.w*mode.w,0),1.);
         n=r*vec4(n,0.);

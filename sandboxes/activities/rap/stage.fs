@@ -19,7 +19,11 @@ void main(){
     float grit=hash(floor(st*185.))-.5;
     float glass=step(.98,dye.a)*(1.-mode.x);
     vec3 albedo=dye.rgb;
-    if(mode.x>.5){
+    if(mode.x>1.5){
+        float hair=hash(floor(uv*vec2(180.,560.)));
+        albedo*=mix(.91+.17*hair,1.,dye.a);
+        glass=.42*dye.a;
+    }else if(mode.x>.5){
         if(dye.a>.5) albedo*=texture(texture0,uv).rgb;
         else {
             // Print follows the jersey as the torso bends. The other panels use zero.
@@ -47,13 +51,24 @@ void main(){
         }
     }else{
         vec2 art=vec2(2.);
-        if(N.y>.9 && p.y<.001) art=(p.xz-vec2(0.,.66))/vec2(2.1,-2.1)+.5;
-        if(N.z>.9 && abs(p.z+4.825)<.014 && abs(p.x)>3.05)
-            art=(vec2(abs(p.x),p.y)-vec2(3.94,.83))/1.66+.5;
+        float panel=0.;
+        bool pavement=N.y>.9 && p.y<.001;
+        if(pavement) art=(p.xz-vec2(0.,.66))/vec2(2.52,-2.52)+.5;
+        if(N.z>.9 && abs(p.z+4.825)<.014 && abs(p.x)>3.05){
+            panel=p.x<0.?1.:2.;
+            art=vec2(p.x-sign(p.x)*3.94,p.y-.83)/vec2(1.76,1.66)+.5;
+        }
         float chips=hash(floor(st*51.))*.3+hash(floor(st*137.))*.7;
         if(all(lessThan(abs(art-.5),vec2(.5)))){
-            vec4 tag=texture(texture0,art);
-            albedo=mix(albedo,tag.rgb,tag.a*smoothstep(.15,.43,chips)*.91);
+            vec2 size=vec2(textureSize(texture0,0));
+            vec2 stamp=vec2((art.x+panel)*size.y/size.x,art.y);
+            vec4 tag=texture(texture0,stamp);
+            // Scuffed through to the paving in islands, with finer worn edges.
+            float fleck=hash(floor(st*13.))*.52+hash(floor(st*38.))*.48;
+            float coat=smoothstep(.07,.31,chips+.30*fleck);
+            coat*=smoothstep(.06,.24,fleck+.10*chips);
+            coat*=1.-smoothstep(.443,.493,max(abs(art.x-.5),abs(art.y-.5)));
+            albedo=mix(albedo,tag.rgb*1.14,tag.a*coat*(pavement ? .91 : .94));
         }
         float dirt=hash(floor(st*3.))+hash(floor(st*12.))+chips;
         albedo*=1.-.37*smoothstep(1.75,2.7,dirt);
