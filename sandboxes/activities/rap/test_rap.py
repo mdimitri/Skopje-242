@@ -29,10 +29,10 @@ def answer(b,good=True):
 def rules():
     from sandboxes.activities.rap.battle import VERDICTS, TOPICS, distractors, read
     from sandboxes.activities.rap.locations import SITES
-    from sandboxes.activities.rap.stage import MOVES,STEPS
+    from sandboxes.activities.rap.stage import MOVES,STEPS,breaking
     assert len(SITES)==len(CREWS)==18
     assert all(name.startswith(crew[0]) for (*_,name),crew in zip(SITES,CREWS))
-    assert len(set(MOVES))==len(STEPS)>=20
+    assert len(set(MOVES))==len(STEPS)+len(breaking.POWER)>=33
     assert len(VERDICTS)==6 and all(len(set(v))>=10 for v in VERDICTS.values())
     assert len(HOOKS)==len(TRACKS)==5*len(CREWS)
     assert all(len(s)==2 for s in HOOKS)
@@ -217,7 +217,7 @@ def clocks():
 
 def render():
     from sandboxes.activities.rap.game import Game, r, font
-    from sandboxes.activities.rap.stage import FEMALE, MALE, STEPS
+    from sandboxes.activities.rap.stage import FEMALE, MALE, MOVES
     from sandboxes.activities.rap.mix import speaker, speech
     for model in FEMALE+MALE:
         assert speech.profile(speaker(model,'mc'))['g']==('f' if model in FEMALE else 'm'), model
@@ -256,7 +256,7 @@ def render():
         assert all(len(game.audio.data[f'box{i}'])==240000 for i in range(10))
         assert all(game.audio.data[f'cut{i}'].any() for i in range(11))
         frame('approach')
-        for move in range(len(STEPS)):
+        for move in range(len(MOVES)):
             game.stage.dance_set=(move,)*4
             for t in (0.,.75,1.5,2.,3.25,3.99999):
                 bones,*_=game.stage.pose(5,2.21,.69,-35,'dance',t,0,game.stage.dance_set)
@@ -264,6 +264,19 @@ def render():
                 if not t:
                     planted=bones
             assert np.max(np.abs(planted-bones))<.003,move
+        stage=game.stage
+        stage.routines.clear()
+        patterns=set()
+        for i in range(6):
+            stage.routine(i)
+            patterns.add(stage.stunt)
+            if stage.stunt=='trade':
+                assert stage.partner[1:3]==stage.dance_set[2:0:-1]
+            elif stage.stunt in ('mirror','linked'):
+                assert stage.partner==stage.dance_set
+            else:
+                assert stage.partner is None
+        assert patterns=={'centre','solo','trade','linked','mirror'}
         game.state='call'
         game.advance_scene(1.)
         assert game.stage.pan==1.
@@ -276,8 +289,26 @@ def render():
         game.advance_scene(1.)
         for seed in range(3):
             game.opening(random.Random(seed))
-            assert game.z<=2.6 and game.bar%4 and game.motion
+            assert game.z>7 and game.bar%4 and game.motion and game.approach
             frame('opening'+str(seed))
+            game.update_clock(2)
+            assert 4<game.z<5 and game.moving
+            frame('approach'+str(seed))
+            if seed==0:
+                from unittest.mock import patch
+                with patch.object(r,'is_key_down',side_effect=lambda k:k==r.KEY_D):
+                    game.update_clock(.1)
+                stopped=game.z
+                game.update_clock(3)
+                assert not game.approach and game.z==stopped and game.x>-1.5
+            elif seed==1:
+                game.act(('state','watch'))
+                assert game.z<=2.6 and not game.approach
+                game.state='walk'
+            else:
+                game.update_clock(2.3)
+                assert game.z<=2.6 and not game.approach and not game.moving
+                assert min(game.stride,1-game.stride)<.001
         game.hood=game.bar=game.stage.angle=0
         game.stage.night=False
         game.rival=0
@@ -299,8 +330,9 @@ def render():
             game.stage.distance=4.4
             frame('trail'+str(tick))
         game.stage.phrase=0
-        game.stage.stunt=2
-        for tick in (5,7,9):
+        game.stage.stunt='linked'
+        game.stage.partner=game.stage.dance_set=(0,24,32,18)
+        for tick in (5,6,9,10):
             game.motion=game.beat=tick
             frame('spin'+str(tick))
         game.stage.angle=game.motion=game.beat=0.
@@ -321,6 +353,7 @@ def render():
                 r.take_screenshot('tmp/rap-hover.png')
             r.end_drawing()
         assert game.rival==0 and game.stage.spot>.95
+        crowds=set()
         for i in range(len(CREWS)):
             game.hood=i
             game.rival=i%3
@@ -332,6 +365,11 @@ def render():
                 assert game.state=='answer'
                 frame('play'+str(i) if j==0 else None)
                 if j==0:
+                    crowds.add(game.stage.extras)
+                    for index,sign in ((5,1),(6,-1)):
+                        bones,_,_,tips=stage.pose(index,sign*2.13,.7,-35*sign,'dance',10.,'linked',(1,24,32,16))
+                        shoe=tips[3 if sign>0 else 2]
+                        assert abs(shoe[1]-1.16)<.005 and .09<sign*shoe[0]<.14,(i,shoe)
                     game.tick(game.b.limit*60/game.b.bpm+1)
                 else:
                     game.act(('commit',answer(game.b,j!=2)))
@@ -347,6 +385,7 @@ def render():
             game.tick(.55)
             frame('end' if i==0 else None)
         game.audio.close()
+        assert crowds=={0,2,4,6}
         game.stage.close()
         game=Game(path)
         game.debug=False

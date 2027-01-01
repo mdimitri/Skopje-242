@@ -14,6 +14,7 @@ import pyray as r
 import font
 from sandboxes.activities.rap.battle import Battle, CREWS, PARTS, HOOKS, TRACKS, TEMPO, MODES, STYLE, words, WIDTH, target, GRAMMAR, pickups, verdicts
 from sandboxes.activities.rap.stage import Stage
+from sandboxes.activities.rap.breaking import ease
 from sandboxes.activities.rap.mix import Mix, speaker
 
 SAVE=ROOT/'output'/'rap'/'tapes.json'
@@ -126,6 +127,8 @@ class Game:
         self.slow=False
         self.debug=os.environ.get('SK242_INSPECT')=='1'
         self.moving=self.quit=False
+        self.approach=self.stride=0.
+        self.heading=180
         self.last=None
         self.pick=None
         self.action=None
@@ -140,19 +143,22 @@ class Game:
         self.prefetched=None
 
     def opening(self,rng=random):
-        # Start inside an ongoing local set. Keep the saved performance shelf separate.
+        # Walk into a set that's already going. City visitors have already done the walk.
         self.hood=rng.randrange(len(CREWS))
         self.audio.style=rng.randrange(len(STYLE))
-        self.z=2.38
-        self.x=-1.55
+        self.x,self.z=-1.52,7.36
+        self.approach=4.2
+        self.stride=0.
+        self.heading=180
+        self.moving=True
+        self.audio.gain=.8-.07*self.z
         self.stage.angle=rng.uniform(-.48,.46)
         self.stage.distance=rng.uniform(5.1,5.75)
         self.stage.night=rng.random()<.30
         self.bar=4*(10*rng.randrange(3)+rng.randrange(5))+rng.choice((1,2,3))
-        self.motion=rng.randrange(2,15)
-        self.stage.phrase=0
-        self.stage.stunt=rng.randrange(18)
+        self.motion=rng.randrange(1,11)
         self.stage.load(self.hood)
+        self.stage.routine(0,rng)
         self.beat=self.bar_start=self.audio.position/30000
 
     @property
@@ -283,12 +289,26 @@ class Game:
         self.age+=dt*self.audio.bpm/60
         state=self.state
         self.moving=False
+        if state!='walk':
+            self.approach=0.
         if state=='walk':
             dx=r.is_key_down(r.KEY_D)-r.is_key_down(r.KEY_A)
             dz=r.is_key_down(r.KEY_S)-r.is_key_down(r.KEY_W)
-            self.moving=bool(dx or dz)
-            self.x=max(-1.6,min(1.25,self.x+dx*dt*2.7))
-            self.z=max(1.7,min(9,self.z+dz*dt*2.7))
+            x,z=self.x,self.z
+            if dx or dz:
+                self.approach=0.
+                self.heading=math.degrees(math.atan2(dx,dz))
+                step=dt*2.7/math.hypot(dx,dz)
+                self.x=max(-1.6,min(1.25,x+dx*step))
+                self.z=max(2.35,min(9,z+dz*step))
+            elif self.approach:
+                self.approach=max(0.,self.approach-dt)
+                # Five strides, braking into a two-foot plant over the last half second.
+                t=self.approach
+                self.z=2.42+4.94*(t-.25 if t>.5 else t*t)/3.95
+            distance=math.hypot(self.x-x,self.z-z)
+            self.moving=distance>0 and (self.approach>0 or bool(dx or dz))
+            self.stride=(self.stride+distance/.988)%1
             self.audio.gain=.8-.07*self.z
         else:
             self.audio.gain=.79
@@ -429,6 +449,10 @@ class Game:
         if tag not in ('tile','undo','commit'):
             self.audio.ui(tag if tag in self.audio.ui_sounds else 'menu')
         if tag=='state':
+            if self.approach:
+                self.z=2.42
+                self.approach=0.
+                self.moving=False
             self.state=arg
             self.age=0
             self.cursor=self.hood if arg=='songs' else len(self.tapes)-1 if arg=='shelf' else 0
@@ -483,9 +507,12 @@ class Game:
                       and 38+405*i<=mx<431+405*i),None)
         if preview is not None:
             rival=preview
-        player=(self.x,self.z,self.moving) if state=='walk' else (-.94,0,False)
-        if state=='watch':
-            player=(-2.1,1.3,False)
+        if state=='walk':
+            brake=ease(1-self.approach/.56) if self.approach else 0.
+            heading=self.heading-40*brake if self.moving else 140
+            player=(self.x,self.z,self.stride if self.moving else None,heading,brake)
+        else:
+            player=(-.94,0,None,87 if state=='watch' else 115,0.)
         speaking=state=='reply' and self.last['quality']>=0 or state=='replay' and self.replay_answer
         energy=state=='reply' and self.last['quality']==2 or state=='result' and self.tapes[-1]['won']
         focus=.15 if state=='answer' else .39 if state!='walk' else .56
@@ -590,7 +617,13 @@ class Game:
             opponent=speaker(self.stage.keys[rival],self.name(rival))
             for line,_,_ in self.b.script[start:start+WIDTH[self.mode]]:
                 self.audio.speech.prefetch(line,opponent)
-        if ambient:
+        if ambient and self.approach:
+            pasteup(18,608,1244,94)
+            label(self.name(rival)+'   /   '+text,39,613,25,PAPER,1190,True)
+            label('W A S D   Движи се',39,655,21,LIME,466,True)
+            self.button(687,650,240,40,'E   Гледај',('state','watch'),r.KEY_E)
+            self.button(942,650,298,40,'U   Фати микрофон',('state','setup'),r.KEY_U,True)
+        elif ambient:
             pasteup(18,532,1244,170)
             label(self.name(rival)+'   /   '+data[0],39,542,21,GOLD,770,True)
             label(text,39,566,30,PAPER,1190,True)
@@ -601,7 +634,8 @@ class Game:
                 if state=='walk':
                     self.button(342,607,225,40,'E   Гледај',('state','watch'),r.KEY_E)
                 else:
-                    label('Грамофон  '+self.name(3)+'    Битбокс  '+self.name(4)+'    Брејк  '+self.name(5),347,615,20,GREY,871)
+                    dancers=self.name(5)+(' и '+self.name(6) if self.stage.partner else '')
+                    label('Грамофон  '+self.name(3)+'    Битбокс  '+self.name(4)+'    Брејк  '+dancers,347,615,20,GREY,871)
             else:
                 label('W A S D    Дојди поблиску  /  Ај од клупа на микрофон!',39,613,23,LIME,680,True)
             if state=='walk' and self.city_site is None:
@@ -609,7 +643,8 @@ class Game:
                 self.button(1002,607,238,40,'E   Следно маало' if self.z>2.6 else 'F   Следно маало',
                             ('hood',1),r.KEY_E if self.z>2.6 else r.KEY_F,size=18)
             wins=len({(t['hood'],t['rival'],t['mode']) for t in self.tapes if t['won']})
-            label(f'Турнеја   {wins} / {12*len(CREWS)}    •    '+('Клупа   '+self.name(6)+' и '+self.name(7)),39,663,18,GREY,815)
+            bench=self.name(7) if self.stage.partner else self.name(6)+' и '+self.name(7)
+            label(f'Турнеја   {wins} / {12*len(CREWS)}    •    Клупа   '+bench,39,663,18,GREY,815)
             if self.tapes:
                 self.button(1002,657,238,35,'P   Мои снимки',('state','shelf'),r.KEY_P,size=17)
         elif state=='setup':
@@ -1023,6 +1058,8 @@ class Scene(Game):
             self.stage.night=sim.clock.dark>.5
             self.z=2.3
             self.state='watch'
+        else:
+            self.opening()
         self.target=r.load_render_texture(1280,720)
         r.set_texture_filter(self.target.texture,r.TEXTURE_FILTER_BILINEAR)
 
@@ -1070,7 +1107,6 @@ def main():
     r.set_target_fps(60)
     font.load()
     game=Scene(None,None,'',1)
-    game.opening()
     clock=time.perf_counter()
     try:
         while not game.quit and not r.window_should_close():

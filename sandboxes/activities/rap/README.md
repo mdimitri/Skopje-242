@@ -2,7 +2,7 @@
 
 Open МИНИ ИГРИЦИ → Меѓу блокови • Рап дуел or run rap.bat after normal setup. Resize or maximise the standalone window, or toggle borderless fullscreen with F11 or Alt+Enter. In solo play open Активности → Рап дуел on the map. Walk up to a pink microphone and press U to watch, then U to choose an opponent. Launch runDebug.bat sandbox rap for a frozen answer clock (БЕЗ РОК). The beat, selection and manual submission keep working.
 
-I stopped because a beat bounced between the balconies. I stayed to hear the bench quote my own line back. A standalone launch starts mid-set. Hood, beat, view, time of day, voice and dance phrase can vary. The crew keeps trading lines if you walk away.
+I stopped because a beat bounced between the balconies. I stayed to hear the bench quote my own line back. Practice starts with a 4.2-second walk towards a live set. WASD takes over immediately. E watches and U joins even during the approach. City visitors start in watch mode. Hood, beat, view, time of day, crowd, voice and dance phrase can vary. The crew keeps trading lines if you walk away.
 
 The right hand brings up the mic, the left marks the beat. Press once on a reply or its number. Holding, dragging or releasing earns nothing extra. Let the lens drift, freeze it or orbit by hand. “Ај од клупа на микрофон!” Watch for the last word as the bar runs down. “Фати ја римата, темата ја имаш.” A bus answer in a love song earns a groan. Answer the next one cleanly for “Ете те, се врати побрзо од петка!” Leave space for the instrumental after each exchange. A quick perfect answer earns extra points.
 
@@ -67,9 +67,9 @@ The sites were selected against local road widths, building footprints, parked c
 
 ## Performance
 
-Camera movement follows the live turn over 0.86 beats. C or manual rotation disables it. A writer traces tags on the wall or pavement. On some corners a handler cues a dog to sit and raise a paw. The dancer draws four moves at a time without replacement from 24 variations. These are stylised interpretations. Each four-count returns through a shared stance. The repertoire is
+Camera movement follows the live turn over 0.86 beats. C or manual rotation disables it. A writer traces tags on the wall or pavement. On some corners a handler cues a dog to sit and raise a paw. The rehearsal adds zero, two, four or six spectators per courtyard and keeps the turnout stable across detail changes. The street crew uses the smaller footprint. Each shuffled block of six dance phrases has three solos, a mirror routine, a trade where the pair swap tricks and a linked freeze. Each phrase opens with standing footwork, takes two power moves and ends with floor work. The regular on the left steps in as the partner. Check that the second name moves from the bench to the dance credit. In breaking.py, the shoes, hands and head provide floor contact points. The back tuck and butterfly twist have an airborne interval. Each four-count returns through a shared stance. The repertoire is
 
-Indian step, Side rock, Double kick, Two step, Knee pop, Cross rock, Kick ball change, Back rock, Heel dig, Quick shuffle, Salsa back, Double cross, Knee switch, Out step, Criss cross, Front kick, Six step, CC kick, Coffee grinder, Kick through, ZULU spin, Baby sweep, Scissors, Crab freeze.
+Indian step, Side rock, Double kick, Two step, Knee pop, Cross rock, Kick ball change, Back rock, Heel dig, Quick shuffle, Salsa back, Double cross, Knee switch, Out step, Criss cross, Front kick, Six step, CC kick, Coffee grinder, Kick through, ZULU spin, Baby sweep, Scissors, Crab freeze, Headspin, Pike freeze, Windmill, Scissor handstand, 1990, Cartwheel, Back tuck, Butterfly twist and Sole check.
 
 Test a quick hit, miss, comeback, partial rhyme and timeout. The verdict pops at centre and settles next to the points. Each outcome has twelve variants including a separate fast-hit group. A short audience response follows the vocal over the continuing beat. Backspace removes the last tile. Clicking an earlier one removes only that tile.
 
