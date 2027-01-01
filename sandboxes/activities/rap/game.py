@@ -144,6 +144,7 @@ class Game:
         self.bar=0
         self.bar_start=0
         self.city_site=None
+        self.return_to_exit=False
         self.export=None
         self.break_end=None
         self.direction=0
@@ -241,6 +242,13 @@ class Game:
             if self.state!='replay':
                 self.end_export(True)
             return
+        if self.pause=='exit':
+            if key(r.KEY_ESCAPE):
+                self.pause=''
+            elif key(r.KEY_Y):
+                self.quit=True
+            self.audio.pause=bool(self.pause or self.read_hold)
+            return
         if key(r.KEY_SPACE) and not self.pause and self.state in ('call','answer','reply','watch','replay'):
             self.read_hold=not self.read_hold
         if key(r.KEY_H):
@@ -253,7 +261,9 @@ class Game:
             elif self.state in ('call','answer','reply'):
                 self.pause='leave'
             elif self.state=='walk':
-                self.quit=True
+                self.pause='exit'
+                self.audio.pause=True
+                return
             elif self.state=='setup' and self.format_step:
                 self.format_step=False
             elif self.state in ('setup','watch','result','shelf','replay'):
@@ -436,6 +446,9 @@ class Game:
         job=self.export
         self.export=None
         self.state='shelf'
+        if self.return_to_exit:
+            self.pause='exit'
+            self.return_to_exit=False
         self.cursor=self.pick
         self.notice='Извозот е откажан.'
         try:
@@ -1190,6 +1203,32 @@ class Game:
 
     def overlay(self):
         pasteup(122,139,1036,430)
+        if self.pause=='exit':
+            label('Да излезеш од рап дуелите?',200,192,37,GOLD,880,True)
+            live=self.state in ('call','answer','reply')
+            if live:
+                label('Тековниот дуел ќе се прекине без снимка.',200,254,22,PAPER)
+            self.button(200,302,420,60,'ESC   Продолжи',('resume',0),selected=True,size=25)
+            self.button(660,302,420,60,'Y   Излези',('quit',0),size=25)
+            if not live:
+                if self.tapes:
+                    index=self.cursor if self.state=='shelf' else self.pick if self.state=='replay' else len(self.tapes)-1
+                    self.button(200,413,362,44,'X   Зачувај демо клип',('export',index),r.KEY_X,size=20)
+                    label(f'Снимка {index+1}  /  MP4',590,423,19,GREY)
+                    label(self.notice,200,481,18,PAPER,880)
+                else:
+                    label('Заврши дуел за да зачуваш демо клип.',200,423,20,GREY)
+            if self.action:
+                if self.action[0]=='export':
+                    self.act(self.action)
+                    self.return_to_exit=bool(self.export)
+                    if self.export:
+                        self.read_hold=self.audio.pause=False
+                elif self.action[0]=='quit':
+                    self.quit=True
+                else:
+                    self.pause=''
+            return
         if self.pause=='leave':
             label('Остави го микрофонот?',166,221,36,GOLD,950,True)
             label('Y    Прекини без снимка      ESC    Продолжи',166,340,26)
@@ -1224,7 +1263,7 @@ class Scene(Game):
         self.audio.master=volume
 
     def frame(self,ui,dt):
-        if not dt and not self.export:
+        if not dt and not self.export and not self.pause:
             self.pause='help'
         self.tick(dt)
         if self.quit:
@@ -1268,7 +1307,11 @@ def main():
     game=Scene(None,None,'',1)
     clock=time.perf_counter()
     try:
-        while not game.quit and not r.window_should_close():
+        while not game.quit:
+            if r.window_should_close():
+                if game.export:
+                    game.end_export(False)
+                game.pause='exit'
             if key(r.KEY_F11) or (alt_down() and r.is_key_pressed(r.KEY_ENTER)):
                 r.toggle_borderless_windowed()
             now=time.perf_counter()
