@@ -574,6 +574,7 @@ class Game:
         self.stage.draw(self.hood,self.beat,player,rival,8 if speaking else rival,energy,
                         state=='result' and .6<self.age<2,ambient,turn,
                         self.beat-self.bar_start if self.bar%4==0 else 4,self.audio.level,self.motion,self.focus_mix,preview is not None)
+        self.audio.dog=bool(self.stage.dog and self.stage.extras)
         if resolve:
             r.end_texture_mode()
             r.begin_texture_mode(self.target)

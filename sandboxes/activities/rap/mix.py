@@ -10,6 +10,7 @@ import speech
 import hero_names
 import vehicles
 from sandboxes.activities.rap.battle import HERE
+from sandboxes.activities.rap.pitbull import BARKS
 from sandboxes.activities.rap.cadence import prepare
 
 
@@ -96,6 +97,7 @@ class Mix:
         self.events=[]
         self.last_cue={}
         self.crowd_bar=-1
+        self.dog=False
         self.quiet_until=0
         self.pending=SimpleQueue()
         self.vocals=True
@@ -107,7 +109,7 @@ class Mix:
         self.level=0.
         self.data={p.stem:decode(p) for p in HERE.glob('*.ogg')
                    if street_style is None or p.stem==track_name(self.style)
-                   or p.stem.startswith(('box','mouth','cut','crowd','woo','wow'))}
+                   or p.stem.startswith(('box','mouth','cut','crowd','woo','wow','bark'))}
         self.ui_sounds=dict(menu='tap',pick='pop',undo='drop',brake='stop',release='rise',
                             auto='flip',second='auto',hood='spray',mode='ping',rival='flick',select='switch',
                             page='shuffle',replay='rewind',go='bass',beat='chirp',help='can',
@@ -202,6 +204,16 @@ class Mix:
         voice=self.data['box'+str(bank-1) if bank else 'mouth']
         mix=backing*(.5+.5*(beat%32<28))+voice[t.astype(int)%len(voice)]*.68
         take=self.take
+        if self.dog:
+            # Render only the part of each bark inside this live or export block.
+            for k in range(int(beat[0]),int(beat[-1])+1):
+                voice_id=BARKS.get(k%32)
+                if voice_id is None:
+                    continue
+                bark=self.data['bark'+str(voice_id)]
+                offset=t-k*30000
+                active=(offset>=0)&(offset<len(bark))
+                mix[active]+=bark[offset[active].astype(int)]*(.16 if take else .36)
         level=0.
         if take and self.vocals and not self.mute:
             level=take.render(t,mix,speed)

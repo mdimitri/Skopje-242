@@ -323,7 +323,14 @@ def mural(hood,target):
     for dx,dy,col in ((16,23,accent),(13,19,BLACK),(7,12,BLACK),(-7,1,BLACK),
                       (7,-3,BLACK),(0,-7,BLACK),(0,7,RED),(0,0,GOLD)):
         font.draw_text(name,x+dx,116-size*.55+dy,size,col,'cond')
-    for _ in range(2200):
+    # Old roller marks, rain streaks and spots where the render flaked away.
+    for _ in range(96):
+        u,v=rng.randrange(1024),rng.randrange(256)
+        r.draw_rectangle(u,v,rng.randrange(2,12),rng.randrange(27,139),(28,22,18,rng.randrange(24,62)))
+        for _ in range(12):
+            r.draw_rectangle(u+rng.randrange(-12,13),v+rng.randrange(-8,9),
+                             rng.randrange(1,12),rng.randrange(1,6),(123,113,99,rng.randrange(46,189)))
+    for _ in range(2800):
         u,v=rng.randrange(1024),rng.randrange(256)
         r.draw_rectangle(u,v,rng.randrange(1,6),rng.randrange(1,4),(43,38,34,rng.randrange(22,108)))
     r.end_texture_mode()
@@ -782,7 +789,7 @@ class Stage:
 
         return fist
 
-    def background(self,motion):
+    def background(self,motion,clock):
         # A writer or a handler on quieter corners. Busier crews get both.
         hood=self.hood
         if not self.city and not self.extras:
@@ -796,7 +803,7 @@ class Stage:
         if self.dog:
             beat=motion+hood*.7
             fist=self.person(10,-3.65,.95,68,'trainer',beat)
-            pitbull.draw(self,fist,beat)
+            pitbull.draw(self,fist,beat,clock)
 
     def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0,preview=False):
         self.level=level
@@ -856,7 +863,7 @@ class Stage:
                                (130,237,254,int(75*self.sweep*u)))
 
     def crew(self,beat,rival,speaker,energy,bump,ambient,turn,handoff,motion,preview):
-        self.background(motion)
+        self.background(motion,beat)
         seats=[(-2.87,-1.19,12),(2.80,-1.19,-15)]
         # Alternate benches. Only the outgoing and incoming MC move during a change.
         swap=turn%2

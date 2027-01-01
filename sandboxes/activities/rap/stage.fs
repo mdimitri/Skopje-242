@@ -63,12 +63,18 @@ void main(){
             vec2 size=vec2(textureSize(texture0,0));
             vec2 stamp=vec2((art.x+panel)*size.y/size.x,art.y);
             vec4 tag=texture(texture0,stamp);
-            // Scuffed through to the paving in islands, with finer worn edges.
-            float fleck=hash(floor(st*13.))*.52+hash(floor(st*38.))*.48;
-            float coat=smoothstep(.07,.31,chips+.30*fleck);
-            coat*=smoothstep(.06,.24,fleck+.10*chips);
+            // Bare concrete shows through chipped paint, especially along slab joints.
+            vec2 q=st+vec2(.007,-.009)*grit;
+            float fleck=hash(floor(q*11.))*.44+hash(floor(q*31.))*.56;
+            float erosion=.54*chips+.46*fleck;
+            vec2 seam=abs(fract(st*vec2(.85,1.7)+.5)-.5);
+            float joint=pavement ? 1.-smoothstep(.0,.055,min(seam.x,seam.y)) : 0.;
+            float scrape=hash(floor(vec2(q.x+q.y*.37,q.y-q.x*.37)*vec2(4.,144.)));
+            float coat=smoothstep(.285,.456,erosion-.16*joint-.16*smoothstep(.88,.99,scrape));
             coat*=1.-smoothstep(.443,.493,max(abs(art.x-.5),abs(art.y-.5)));
-            albedo=mix(albedo,tag.rgb*1.14,tag.a*coat*(pavement ? .91 : .94));
+            float soot=hash(floor(q*vec2(25.,3.)))*.5+hash(floor(q*vec2(52.,5.)))*.5;
+            vec3 pigment=mix(tag.rgb,vec3(.36,.30,.24),.08+.31*smoothstep(.55,.89,soot));
+            albedo=mix(albedo,pigment*1.14,tag.a*coat*.94);
         }
         float dirt=hash(floor(st*3.))+hash(floor(st*12.))+chips;
         albedo*=1.-.37*smoothstep(1.75,2.7,dirt);

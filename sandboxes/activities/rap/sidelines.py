@@ -49,27 +49,45 @@ def spray(hand,x,z,floor,beat,hood):
         vertex(*q,depth)
         vertex(x1+u*end_width,y1+v*end_width,depth)
 
+    def worn(j,a,b,w,tip,depth,progress=1.):
+        # Keep bare patches fixed to the concrete as the nozzle travels past.
+        seed=hood*31+j*19
+        cut=.24+seed%47*.01
+        resume=cut+.038+.013*(seed%4)
+        dx,dy=b[0]-a[0],b[1]-a[1]
+        def at(t):
+            return a[0]+dx*t,a[1]+dy*t
+        stroke(a,at(min(progress,cut)),w,w*(.48+.09*(seed%5)),depth)
+        if progress>resume:
+            stroke(at(resume),at(progress),w*(.76+.08*(seed%4)),tip,depth)
+
     # A scuffed keyline survives the loop. Each pass refreshes the fill or the shine.
-    rl.rlColor4ub(*BLACK)
-    for (u,v),(s,t) in zip(points,points[1:]):
-        stroke((u-1,v-2),(s-1,t-2),6.,5.,0)
+    for j,((u,v),(s,t)) in enumerate(zip(points,points[1:])):
+        rl.rlColor4ub(*BLACK[:3],181+(hood+17*j)%58)
+        worn(j,(u-1,v-2),(s-1,t-2),6.,5.,0)
     for u,v in points[1::3]:
         stroke((u,v),(u,v-7-abs(u)%9),1.6,.45,0)
-    rl.rlColor4ub(*INKS[(hood+1)%4])
-    stroke((-34,-28),(31,-21),.3,2.4,.0008)
-    for i in range(32):
-        a=i*2.39
-        u,v=(32+i%11)*math.cos(a),(22+i%9)*math.sin(a)
-        stroke((u,v),(u+1,v+1+i%3),.4+i%2,.2,.0008)
+    accent=INKS[(hood+1)%4]
+    rl.rlColor4ub(*accent[:3],198)
+    worn(13,(-34,-28),(31,-21),1.2,2.4,.0008)
+    for i in range(58):
+        # Dense flecks collect at corners, with a much sparser outer halo.
+        u,v=points[(i*7+hood)%len(points)]
+        a=i*2.39+hood
+        radius=6+(i*13%23)**2*.008
+        u+=radius*math.cos(a)
+        v+=radius*math.sin(a)
+        rl.rlColor4ub(*(accent if i%3 else BLACK)[:3],68+(i*41)%135)
+        stroke((u,v),(u+.6,v-1-i%3),.28+.21*(i%5),.09,.0008)
     for layer in range(2 if phase>=2 else 1):
         ink=(255,245,206,255) if layer else color
-        rl.rlColor4ub(*ink)
         progress=(phase*.5-layer)*(len(points)-1)
         for j,((u,v),(s,t)) in enumerate(zip(points,points[1:])):
             f=min(1.,progress-j)
             end=(u+(s-u)*f,v+(t-v)*f+layer*1.6)
-            stroke((u,v+layer*1.6),end,3.8 if not layer else 1.15,
-                   2.5 if not layer else .15,.0016+layer*.0012)
+            rl.rlColor4ub(*ink[:3],178+(hood*7+j*31)%72)
+            worn(j,(u,v+layer*1.6),(s,t+layer*1.6),3.8 if not layer else 1.15,
+                 2.5 if not layer else .15,.0016+layer*.0012,f)
             if f<1:
                 break
     rl.rlEnd()

@@ -123,16 +123,26 @@ def build(hood,shader,low):
 
 
 
-def pose(beat):
+# A call, a short answer and two single accents across eight bars.
+BARKS={6:0,7:1,19:0,30:1}
+
+
+def pose(beat,clock=None):
     """Keep the back toes and supporting forepaw planted throughout the trick."""
     phase=beat%8
     u=max(0.,min(1.,phase-1,6.6-phase))
     sit=u*u*(3-2*u)
     lift=math.sin(math.pi*max(0.,min(1.,(phase-2.2)/2.6)))**2
-    breath=.007*math.sin(beat*math.pi)
+    # The trick is offset by crew. The head and jaw follow the actual record.
+    groove=beat if clock is None else clock
+    pulse=math.sin(math.tau*groove)
+    bark=0.
+    if clock is not None and int(clock)%32 in BARKS:
+        bark=math.sin(math.pi*min(1.,(clock%1)/.4))**2
+    breath=.007*math.sin(beat*math.pi)+.011*pulse+.012*bark
     hip=(-.2-.04*sit,.39-.214*sit,0)
     shoulder=(.175-.078*sit,.423+.024*sit+breath,0)
-    head=(.321-.157*sit,.625+.074*sit+breath,0)
+    head=(.321-.157*sit+.03*bark,.625+.074*sit+breath+.012*pulse+.021*bark,0)
     bones=np.zeros((15,3,4),'f')
     def axis(b,p,theta,yaw=0.,scale=1.):
         # Left of the circle, facing the handler.
@@ -147,9 +157,9 @@ def pose(beat):
     span(0,hip,shoulder,.375)
     span(1,shoulder,head,.25)
     look=.24+.28*math.sin(math.pi*beat*.5+.3)-.47*lift
-    chin=.02+.17*sit+.12*lift+.052*math.sin(beat*math.pi)
+    chin=.02+.17*sit+.12*lift+.084*pulse+.22*bark
     axis(2,head,chin,look)
-    axis(3,head,chin-.208-.056*math.cos(beat*math.tau),look)
+    axis(3,head,chin-.18-.034*math.cos(beat*math.tau)-.32*bark,look)
     knee=(-.094+.022*sit,.237-.1*sit,0)
     hock=(-.272,.119-.04*sit,0)
     span(4,hip,knee,.186)
@@ -167,7 +177,7 @@ def pose(beat):
         span(i,top,elbow,.19)
         span(i+1,elbow,foot,.19)
         axis(i+2,foot,-.44*raise_paw)
-    wag=.64*math.sin(beat*5.5)
+    wag=.62*math.sin(math.pi*groove)+.13*pulse
     root=(hip[0]-.094,hip[1]+.035,0)
     tilt=math.pi-.18+.32*sit
     axis(13,root,tilt,wag)
@@ -177,8 +187,8 @@ def pose(beat):
     return bones
 
 
-def draw(stage,hand,beat):
-    bones=pose(beat)
+def draw(stage,hand,beat,clock):
+    bones=pose(beat,clock)
     r.set_shader_value_v(stage.shader,stage.loc['bones'],r.ffi.cast('void *',r.ffi.from_buffer(bones)),
                          r.SHADER_UNIFORM_VEC4,45)
     if not stage.low:

@@ -77,6 +77,7 @@ class Circles:
         if not self.audio and free and volume and distance<26:
             self.audio=Mix(i*3%len(STYLE))
             self.audio.position=self.clock*30000
+            self.audio.dog=bool(stage.dog)
         audio=self.audio
         if audio:
             audio.master=volume*min(.68,max(0,(26-distance)/30)) if free else 0
