@@ -180,7 +180,7 @@ class Mix:
                     if line==expected:
                         self.fitter.submit(take.fit,i,pcm,sr,self.bpm,who)
 
-    def fill(self,out,count,timing,status):
+    def fill(self,out,count,timing,status,*,demo=False):
         if self.pause:
             out.fill(0)
             return
@@ -204,6 +204,9 @@ class Mix:
         bank=(style+int(phrase[0])//2)%11
         voice=self.data['box'+str(bank-1) if bank else 'mouth']
         mix=backing*(.5+.5*(beat%32<28))+voice[t.astype(int)%len(voice)]*.68
+        if demo:
+            # Compensate for vocal ducking without boosting crowd and UI sounds.
+            mix*=2.5 if self.take and self.vocals else 1.5
         take=self.take
         if self.dog:
             # Render only the part of each bark inside this live or export block.

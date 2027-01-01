@@ -57,7 +57,7 @@ class Export:
         finally:
             r.unload_image(image)
         sound=np.zeros((2000,1),'f')
-        audio.fill(sound,len(sound),None,None)
+        audio.fill(sound,len(sound),None,None,demo=True)
         self.writer.audio(sound.repeat(2,axis=1))
 
     def finish(self,audio,save):
