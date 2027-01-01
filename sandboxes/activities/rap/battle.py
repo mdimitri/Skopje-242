@@ -196,6 +196,12 @@ class Battle:
         reply = (' ' if self.mode == 2 else '\n').join(self.options[i] for i in self.used)
         if self.prefix and reply:
             reply = ' '.join(self.prefix+[reply])
+        if self.mode==2:
+            # Put the original breaths back into an exact tile answer for speech and replay.
+            if words(reply)==words(self.best):
+                reply=self.best
+            elif words(reply)==words(self.close):
+                reply=self.close
         if beats >= self.limit:
             reply, grades = reply or '…', [-1]
         elif self.prefix:

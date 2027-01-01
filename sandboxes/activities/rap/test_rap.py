@@ -68,7 +68,8 @@ def rules():
             for mode in range(4):
                 b=Battle(h,d,mode,random.Random(42))
                 for j in range(b.rounds):
-                    assert b.choose(answer(b),0)['quality']==2
+                    result=b.choose(answer(b),0)
+                    assert result['quality']==2 and result['reply']==b.best
                     if j+1<b.rounds:
                         b.next()
                 assert sum(len(row['call'].splitlines()) for row in b.log)==16
@@ -92,7 +93,10 @@ def rules():
                     assert b.choose(answer(b),0)['points']==120
                     assert b.choose(0,0) is None
                     b.next()
-                    assert b.choose(answer(b,False),1)['quality']==1
+                    partial=b.choose(answer(b,False),1)
+                    assert partial['quality']==1
+                    if not b.prefix:
+                        assert partial['reply']==b.close
                     b.next()
                     assert b.choose(answer(b),b.limit)['quality']==-1
                     b.next()
@@ -137,6 +141,7 @@ def rules():
 def clocks():
     import numpy as np
     from sandboxes.activities.rap.mix import Take
+    from sandboxes.activities.rap.cadence import prepare,trim,accents
     from sandboxes.activities.rap.game import Game
     from sandboxes.activities.rap.battle import TEMPO
     for bpm in TEMPO:
@@ -149,13 +154,49 @@ def clocks():
             t=position+np.arange(512)*step
             out=np.zeros(512)
             before=voice.offset
-            voice.render(t,out)
+            voice.render(t,out,step)
             if not before and out.any():
                 starts.append(t[np.flatnonzero(out)[0]])
             position+=512*step
             if voice.done:
                 break
         assert len(starts)==2 and all(x%30000<step+.00001 for x in starts), starts
+        # The previous line can end just before the beat in the same live/export block.
+        for block in (512,2000):
+            t=30000+(np.arange(block)-block//2+.25)*step
+            voice=Take(2,0)
+            voice.lines=[np.ones(101),np.ones(80)*.5]
+            voice.offset=1
+            out=np.zeros(block)
+            voice.render(t,out,step)
+            assert voice.done and np.flatnonzero(out==.48)[0]==block//2
+            # A late result must wait for the next boundary, never play catch-up.
+            voice=Take(1,0)
+            out.fill(0)
+            voice.render(t,out,step)
+            voice.lines[0]=np.ones(80)
+            voice.render(t+block*step,out,step)
+            assert not out.any()
+            voice.render(t+30000,out,step)
+            assert voice.done and np.flatnonzero(out)[0]==block//2
+
+        sr=22050
+        pulse=np.sin(np.arange(sr//5)*2*np.pi*160/sr)*.3
+        pcm=(32767*np.concatenate([np.zeros(sr//4),pulse,np.zeros(sr//2),
+                                   np.tile(pulse,7),np.zeros(sr//4)])).astype('int16')
+        x=trim(pcm.astype('f')/32768,sr)
+        assert len(x)<sr*1.9
+        for hero in (None,'fitka','bilder'):
+            source,target=accents(x,sr,bpm,hero)
+            assert len(source)>2 and np.all(np.diff(target)>0)
+            tick=target[-2]*bpm/(60*sr)*8
+            assert abs(tick-round(tick))<1e-6
+            sound=prepare(pcm,sr,bpm,hero)
+            assert np.isfinite(sound).all() and abs(len(sound)-target[-1]*48000/sr)<3
+            # Neither a pitch change nor a clipped consonant is an acceptable shortcut.
+            hz=np.argmax(np.abs(np.fft.rfft(sound)))*48000/len(sound)
+            assert abs(hz-160)<3
+            assert np.flatnonzero(abs(sound)>.01)[0]<480
     g=Game.__new__(Game)
     g.motion=g.focus_mix=g.beat=0.
     g.state='answer'

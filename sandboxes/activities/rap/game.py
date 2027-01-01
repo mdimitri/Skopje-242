@@ -581,8 +581,15 @@ class Game:
                 self.stage.response=(grade,self.motion)
         if state=='call' and self.prefetched!=self.b.best:
             self.prefetched=self.b.best
-            for line in self.b.best.splitlines():
-                self.audio.speech.prefetch(line,speaker(self.stage.keys[8],'player'))
+            player_voice=speaker(self.stage.keys[8],'player')
+            for line in (self.b.best+'\n'+self.b.close).splitlines():
+                self.audio.speech.prefetch(line,player_voice)
+        if state=='reply' and self.prefetched!=self.b.call:
+            self.prefetched=self.b.call
+            start=len(self.b.log)*WIDTH[self.mode]
+            opponent=speaker(self.stage.keys[rival],self.name(rival))
+            for line,_,_ in self.b.script[start:start+WIDTH[self.mode]]:
+                self.audio.speech.prefetch(line,opponent)
         if ambient:
             pasteup(18,532,1244,170)
             label(self.name(rival)+'   /   '+data[0],39,542,21,GOLD,770,True)

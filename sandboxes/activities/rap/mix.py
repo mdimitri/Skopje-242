@@ -1,4 +1,5 @@
 """One sample clock for the instrumental, vocal percussion and live platter."""
+from concurrent.futures import ThreadPoolExecutor
 from queue import SimpleQueue
 import random
 
@@ -9,6 +10,7 @@ import speech
 import hero_names
 import vehicles
 from sandboxes.activities.rap.battle import HERE
+from sandboxes.activities.rap.cadence import prepare
 
 
 def speaker(key,name):
@@ -39,30 +41,44 @@ class Take:
     def done(self):
         return self.index==len(self.lines)
 
-    def render(self,t,mix):
-        data=self.lines[self.index]
-        if data is None:
-            # Failed synthesis must not strand the battle.
-            if t[0]-self.waiting>24*30000:
-                self.index=len(self.lines)
-            return 0.
+    def fit(self,index,pcm,sr,bpm,who):
+        kind=speech.voice_kind(who)
+        self.lines[index]=prepare(pcm,sr,bpm,kind[2] if kind else None)
+
+    def render(self,t,mix,step):
         start=0
-        if self.offset==0:
-            # Include the first sample after a boundary between callbacks.
-            step=t[1]-t[0]
-            beat=(int((t[0]-step)//30000)+1)*30000
-            start=int(np.searchsorted(t,beat))
-            if start==len(t):
-                return 0.
-        chunk=data[self.offset:self.offset+len(t)-start]
-        part=mix[start:start+len(chunk)]
-        part[:]=part*.40+chunk*.96
-        self.offset+=len(chunk)
-        if self.offset>=len(data):
-            self.index+=1
-            self.waiting=t[-1]
-            self.offset=0
-        return min(1.,float(np.mean(np.abs(chunk)))*11)
+        level=0.
+        while start<len(t) and not self.done:
+            data=self.lines[self.index]
+            if data is None:
+                # A missing clip can time out without throwing away later lines.
+                if t[start]-self.waiting>24*30000:
+                    self.index+=1
+                    self.waiting=t[start]
+                    continue
+                break
+            if self.offset==0:
+                # First output sample on or after the boundary, even inside a block
+                # where a previous line just ended (including a 2000-frame export).
+                beat=(int((t[start]-step)//30000)+1)*30000
+                start=max(start,int(np.searchsorted(t,beat)))
+                if start==len(t):
+                    break
+            chunk=data[self.offset:self.offset+len(t)-start]
+            part=mix[start:start+len(chunk)]
+            # Glide into and out of the sidechain to avoid clicks at line seams.
+            frames=np.arange(self.offset,self.offset+len(chunk))
+            duck=np.minimum(1.,np.minimum(frames/384,(len(data)-frames)/1920))
+            part[:]=part*(1-.60*duck)+chunk*.96
+            self.offset+=len(chunk)
+            start+=len(chunk)
+            if len(chunk):
+                level=max(level,float(np.mean(np.abs(chunk)))*11)
+            if self.offset==len(data):
+                self.index+=1
+                self.waiting=t[start-1]
+                self.offset=0
+        return min(1.,level)
 
 
 def track_name(style):
@@ -83,6 +99,7 @@ class Mix:
         self.quiet_until=0
         self.pending=SimpleQueue()
         self.vocals=True
+        self.fitter=ThreadPoolExecutor(max_workers=1,thread_name_prefix='rap-cadence')
         self.speech=speech.SpeechWorker()
         self.speech.set_speed(1.0)
         self.phrase=None
@@ -138,8 +155,8 @@ class Mix:
         return self.take is not None and self.stream and self.stream.active and not self.mute and self.vocals
 
     def mic(self,text,who):
-        """Queue one uncompressed line per pickup. Never rush a late result."""
-        phrase=(text,who)
+        """Fit each bar outside the render and audio threads, including cached speech."""
+        phrase=(text,who,self.bpm)
         if not (self.vocals and not self.mute and self.stream and self.master and text and text!='…'):
             phrase=None
         if self.phrase!=phrase:
@@ -149,17 +166,16 @@ class Mix:
             if phrase:
                 lines=text.splitlines()
                 self.take=Take(len(lines),self.position)
-                for i,line in enumerate(lines):
-                    self.speech.request((phrase,i),line,who,prio=True)
+                for line in dict.fromkeys(lines):
+                    # Same key as SpeechWorker.prefetch, even inside a four-line verse.
+                    self.speech.request((line,who),line,who,prio=True)
         while clip:=self.speech.poll():
-            (source,i),pcm,sr=clip
-            if source==self.phrase and self.take is not None:
-                # Trim leading silence so the voice itself lands on the beat.
-                audible=np.flatnonzero(np.abs(pcm.astype(float))>240)
-                if len(audible):
-                    pcm=pcm[max(0,audible[0]-sr//200):audible[-1]+sr//25]
-                sound=np.interp(np.arange(0,len(pcm),sr/48000),np.arange(len(pcm)),pcm)/32768
-                self.take.lines[i]=sound.astype('f')
+            (line,voice),pcm,sr=clip
+            take=self.take
+            if voice==who and take is not None:
+                for i,expected in enumerate(text.splitlines()):
+                    if line==expected:
+                        self.fitter.submit(take.fit,i,pcm,sr,self.bpm,who)
 
     def fill(self,out,count,timing,status):
         if self.pause:
@@ -188,7 +204,7 @@ class Mix:
         take=self.take
         level=0.
         if take and self.vocals and not self.mute:
-            level=take.render(t,mix)
+            level=take.render(t,mix,speed)
             if take.done and self.take is take:
                 self.take=None
         self.level=.6*self.level+.4*level
@@ -208,6 +224,7 @@ class Mix:
         out[:,0]=np.tanh(mix)*self.gain*self.master*(not self.mute)
 
     def close(self):
+        self.fitter.shutdown(wait=False,cancel_futures=True)
         self.speech.dead=True
         if self.speech.go.is_set():
             self.speech.flush()
