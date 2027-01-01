@@ -334,6 +334,79 @@ def mural(hood,target):
     return wall
 
 
+def shot_number(index,answer,age):
+    return (index*2+int(answer)+int(age>=8)*3)%7
+
+
+def replay_camera(index,answer,age):
+    """Cut on the handoff. Keep the two MCs on their sides of the screen."""
+    side=-1 if answer else 1
+    # Hold a single for a short line. Give long verses a second angle on bar 3.
+    shot=shot_number(index,answer,age)
+    u=ease((age-8 if age>=8 else age)/8)
+    if shot in (0,5):
+        # Establish the court, passing above the line of dancers.
+        a=side*(.42-.78*u)
+        eye=(6.1*math.sin(a),3.1-1.6*u,6.1*math.cos(a))
+        aim=(side*.26,.72,.44)
+        fov=46-5*u
+    elif shot in (1,4):
+        # Cross the front of the stage on the mic side. Keep the far MC in frame.
+        eye=(-side*(2.18-1.46*u),1.41+.38*u,2.52+.44*u)
+        aim=(side*.46,1.06,0.)
+        fov=43+5*u
+    elif shot==3:
+        # Crane down to the break circle on a response.
+        eye=(1.6-3.2*u,4.85-1.4*u,4.8+.6*u)
+        aim=(0.,.39,.9)
+        fov=48
+    else:
+        # Tight on the mic, with space below the eyes for the subtitles.
+        eye=(-side*(.68+.54*u),1.28+.28*u,2.17-.62*u)
+        aim=(side*.84,1.16,.02)
+        fov=38-4*u
+    return r.Camera3D(eye,aim,UP,fov,0)
+
+
+class Lens:
+    """The host draws the HUD onto its own target after this depth-aware pass."""
+    def __init__(self):
+        from present import _color_target
+        self.frame=_color_target(1280,720)
+        self.depth=r.Texture(r.rl_load_texture_depth(1280,720,False),1280,720,1,19)
+        r.rl_framebuffer_attach(self.frame.id,self.depth.id,r.RL_ATTACHMENT_DEPTH,r.RL_ATTACHMENT_TEXTURE2D,0)
+        self.shader=r.load_shader(r.ffi.NULL,str(HERE/'lens.fs'))
+        self.ready=r.rl_framebuffer_complete(self.frame.id) and self.shader.id!=r.rl_get_shader_id_default()
+        self.loc={k:r.get_shader_location(self.shader,k) for k in ('lens','sceneDepth','aperture')}
+        r.set_texture_filter(self.frame.texture,r.TEXTURE_FILTER_BILINEAR)
+        r.set_texture_wrap(self.frame.texture,r.TEXTURE_WRAP_CLAMP)
+        r.set_texture_wrap(self.depth,r.TEXTURE_WRAP_CLAMP)
+
+    def close(self):
+        r.unload_render_texture(self.frame)
+        r.unload_shader(self.shader)
+
+    def resolve(self,stage):
+        cam=stage.camera
+        forward=r.vector3_normalize(r.vector3_subtract(cam.target,cam.position))
+        def depth(p):
+            return r.vector3_dot_product(forward,r.vector3_subtract(p,cam.position))
+        # Wide shots retain the whole cypher and the crew mural, even on an
+        # oblique orbit. Tight shots pull to the actual voice, just past the cap.
+        far=max(depth(V(x,0,z)) for x in (-3.75,3.75) for z in (-4.86,1.5))
+        tight=stage.spot if stage.auto else 0.
+        if stage.auto and stage.shot:
+            tight=0. if shot_number(*stage.shot) in (0,3,5) else ease(stage.shot[2]/1.3)
+        limit=far+(depth(stage.performer)+.47-far)*tight
+        values=[r.rl_get_cull_distance_near(),r.rl_get_cull_distance_far(),limit,5.-2.4*tight]
+        r.begin_shader_mode(self.shader)
+        r.set_shader_value(self.shader,self.loc['lens'],r.ffi.new('float[]',values),r.SHADER_UNIFORM_VEC4)
+        r.set_shader_value(self.shader,self.loc['aperture'],r.ffi.new('float[]',[3.7+1.6*tight]),r.SHADER_UNIFORM_FLOAT)
+        r.set_shader_value_texture(self.shader,self.loc['sceneDepth'],self.depth)
+        r.draw_texture_rec(self.frame.texture,(0,0,1280,-720),(0,0),r.WHITE)
+        r.end_shader_mode()
+
+
 class Stage:
     def __init__(self,city=False):
         self.city=city
@@ -363,6 +436,9 @@ class Stage:
         self.fans={}
         self.bags={}
         self.slow_motion=False
+        self.shot=None
+        self.heads={}
+        self.performer=V(.94,1.46,0.)
 
     def close(self):
         self.pose.cache_clear()
@@ -669,6 +745,13 @@ class Stage:
             tick=min(round((beat%16)*rate),16*rate-1)
         frame=tick%((16 if role=='dance' or i==6 else 4)*rate)/rate
         matrices,fist,axis,_=self.pose(i,x,z,yaw,role,frame,energy,steps)
+        if not self.city and (i<3 or i==8):
+            bone=matrices[h.BONES.index('head')]
+            head=bone@np.append(h.rig(self.keys[i]).J['head'],1)
+            anchor=V(head[0],head[1]+.29,head[2])
+            self.heads[i]=r.get_world_to_screen_ex(anchor,self.camera,1280,720)
+            if role=='mic' or i==self.rival and self.spot>.05:
+                self.performer=anchor
         r.set_shader_value_v(self.shader,self.loc['bones'],r.ffi.cast('void *',r.ffi.from_buffer(matrices)),
                              r.SHADER_UNIFORM_VEC4,3*len(h.BONES))
         sx,sz=x,z
@@ -711,6 +794,7 @@ class Stage:
 
     def draw(self,hood,beat,player,rival,speaker,energy,bump=False,ambient=False,turn=0,handoff=4,level=0,motion=0,focus=0,preview=False):
         self.level=level
+        self.rival=rival
         self.slow_motion=focus>.05
         self.load(hood)
         self.set_phrase(motion)
@@ -725,7 +809,9 @@ class Stage:
             elif ambient:
                 angle*=.72
         aim=(x*.34*follow,self.focus+(.64-self.focus)*follow,.55+max(0.,z-2.45)*.82)
-        self.spot+=.15*(float(preview and self.auto)-self.spot)
+        self.spot+=min(1.,r.get_frame_time()*4.6)*(float(preview)-self.spot)
+        if not self.auto:
+            self.spot=0.
         aim=(aim[0]+self.spot*.94+(.54*self.pan if self.auto else 0),aim[1]+self.spot*.51,aim[2])
         pulse=(.5+.5*math.cos(beat*math.tau))**5 if self.auto else 0
         kick=pulse*(.5+.5*math.cos(beat*math.pi)**2)*(1.55 if energy else 1)
@@ -740,10 +826,11 @@ class Stage:
         eye=(aim[0]+radius*math.sin(angle),2.24-.24*follow+.019*kick+.37*double,aim[2]+radius*math.cos(angle))
         r.clear_background((31,42,72,255) if self.night else (157,192,218,255))
         camera=r.Camera3D(eye,aim,UP,43,0)
-        if preview:
-            self.mark=r.get_world_to_screen_ex((.94,1.42,0),camera,1280,720)
+        if self.auto and self.shot is not None:
+            camera=replay_camera(*self.shot)
+        self.camera=camera
         r.begin_mode_3d(camera)
-        r.set_shader_value(self.shader,self.loc['eye'],r.ffi.new('float[]',list(eye)),r.SHADER_UNIFORM_VEC3)
+        r.set_shader_value(self.shader,self.loc['eye'],r.ffi.new('float[]',[camera.position.x,camera.position.y,camera.position.z]),r.SHADER_UNIFORM_VEC3)
         self.mode()
         r.draw_model(self.world,(0,0,0),1,r.WHITE)
         r.draw_model(self.wall,(0,0,0),1,(178,156,141,255) if self.night else r.WHITE)
@@ -753,14 +840,14 @@ class Stage:
                     'bump' if bump else 'walk' if stride is not None else 'mic' if speaker==8 else 'idle',
                     stride if stride is not None else motion,brake)
         r.end_mode_3d()
-        if self.auto and self.sweep:
+        if self.auto and self.sweep and self.shot is None:
             for i in range(9):
                 u=(i*.107+self.sweep)%1
                 edge=1280 if self.pan<0 else 0
                 dx=(1 if edge==0 else -1)
                 y=103+i*63
                 r.draw_line_ex((edge,y),(edge+dx*(48+170*u),y+(360-y)*.12),1+i%3,
-                               (130,237,254,int(125*self.sweep*u)))
+                               (130,237,254,int(75*self.sweep*u)))
 
     def crew(self,beat,rival,speaker,energy,bump,ambient,turn,handoff,motion,preview):
         self.background(motion)

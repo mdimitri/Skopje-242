@@ -8,7 +8,7 @@ from collections import Counter
 
 ROOT=Path(__file__).resolve().parents[3]
 sys.path[:0]=[str(ROOT/'src'),str(ROOT)]
-from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words, pickups, GRAMMAR, STORIES, STYLE
+from sandboxes.activities.rap.battle import Battle, TRACKS, HOOKS, CREWS, words, pickups, GRAMMAR, STORIES, STYLE, local_tracks, owner, VOLUMES, PLOTS
 
 
 def answer(b,good=True):
@@ -34,37 +34,45 @@ def rules():
     assert all(name.startswith(crew[0]) for (*_,name),crew in zip(SITES,CREWS))
     assert len(set(MOVES))==len(STEPS)+len(breaking.POWER)>=33
     assert len(VERDICTS)==6 and all(len(set(v))>=10 for v in VERDICTS.values())
-    assert len(HOOKS)==len(TRACKS)==5*len(CREWS)
+    assert len(HOOKS)==len(TRACKS)==15*len(CREWS)
     assert all(len(s)==2 for s in HOOKS)
     assert all(len(s)==9 for s in CREWS)
     warmups={tuple(words(' '.join(pair))) for h in range(len(CREWS))
              for mc in range(3) for pair in pickups(h,mc)}
-    assert len(warmups)==20+len(CREWS)*(8+3*4)
+    assert len(warmups)==3*(20+len(CREWS)*(8+3*4))
     assert warmups.isdisjoint(tuple(words(' '.join(hook))) for hook in HOOKS)
-    assert [name for name,tags in read('topics.txt')]==[r[0] for r in TRACKS+CREWS]
+    assert [name for name,tags in read('topics.txt')]==[r[0] for r in TRACKS]+PLOTS
+    assert len(PLOTS)==len(CREWS)*VOLUMES==54
+    assert len(set(row[0] for row in TRACKS))==len(TRACKS)
     for i in range(len(TRACKS)):
+        h=owner(i)
+        assert i in local_tracks(h)
         for start in range(0,16,4):
-            title=i if 4<=start<12 else len(TRACKS)+i//5
-            pool=distractors(i//5,i,start)
-            assert len(pool)>=8 and TOPICS[title]
-            assert all(j//5!=i//5 and TOPICS[title].isdisjoint(TOPICS[j]) for j in pool)
-    replies=set()
+            for plot in range(h*VOLUMES,(h+1)*VOLUMES):
+                title=i if 4<=start<12 else len(TRACKS)+plot
+                pool=distractors(h,i,start,plot)
+                assert len(pool)>=8 and TOPICS[title]
+                assert all(owner(j)!=h and TOPICS[title].isdisjoint(TOPICS[j]) for j in pool)
+    written=set()
     for h in range(len(CREWS)):
-        local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
-        assert len(local)==28
+        local=STORIES[h*24:h*24+24]+[TRACKS[i][k:k+3] for i in local_tracks(h) for k in range(1,13,3)]
+        assert len(local)==84
+        for v in range(VOLUMES):
+            b=Battle(h,0,3,random.Random(42),seen=local_tracks(h)[:2*v])
+            assert b.plot==VOLUMES*h+v and b.script[:4]==local[8*v:8*v+4]
+            assert b.script[-4:]==local[8*v+4:8*v+8]
         for call,best,near in local:
             assert tuple(words(call+' '+best)) not in warmups
             assert len({words(s)[-1] for s in (call,best,near)})==3, (call,best,near)
-            for line in (best,near):
+            for line in (call,best,near):
                 key=tuple(words(line))
-                assert key not in replies,line
-                replies.add(key)
+                assert key not in written,line
+                written.add(key)
+            assert set(words(near))-set(words(best)), (best,near)
+            assert len(words(best))>=4
+            assert not (set(words(best)+words(near))-GRAMMAR.keys()), (best,near)
         for d in range(3):
-            assert len(pickups(h,d))==32
-            for call,best,near in local:
-                assert set(words(near))-set(words(best)), (best,near)
-                assert len(words(best))>=4
-                assert not (set(words(best)+words(near))-GRAMMAR.keys()), (best,near)
+            assert len(pickups(h,d))==96
             for mode in range(4):
                 b=Battle(h,d,mode,random.Random(42))
                 for j in range(b.rounds):
@@ -79,12 +87,17 @@ def rules():
         for mode in range(4):
             for d in range(3):
                 for seed in range(4):
-                    b=Battle(i//5,d,mode,random.Random(seed),first=i)
+                    b=Battle(owner(i),d,mode,random.Random(seed),first=i)
                     assert len(set(b.deck))==2 and len(b.script)==16
+                    if mode==3:
+                        assert len(b.racks)==4
+                        for rack,(_,best,near) in zip(b.racks,b.script):
+                            assert len(set(rack))==2+2*d
+                            assert {best,near} <= {b.options[j] for j in rack}
                     if mode!=2:
                         assert len(set(b.options))==len(b.options)==(4 if mode<2 else (8,14,16)[d])
                     elif d==0:
-                        assert len(b.options)==4 and b.limit==48
+                        assert len(b.options)==4 and b.limit==60
                         assert words(b.best)[:-3]==b.prefix
                     else:
                         assert len(b.options)>=(1+d)*len(words(b.best)), (b.best,b.close,len(b.options))
@@ -116,17 +129,17 @@ def rules():
     for h in range(len(CREWS)):
         b=Battle(h,0,2,random.Random(h))
         for j in range(b.rounds):
-            assert b.prefix and not b.assist(15.99)
-            assert b.assist(16) and len(b.used)==1
-            assert b.assist(32) and len(b.used)==2
-            assert not b.assist(47.99) and not b.locked
+            assert b.prefix and not b.assist(19.99)
+            assert b.assist(20) and len(b.used)==1
+            assert b.assist(40) and len(b.used)==2
+            assert not b.assist(59.99) and not b.locked
             assert [b.options[i] for i in b.used]==words(b.best)[-3:-1]
             b.toggle(b.used[-1])
-            assert not b.assist(43) and len(b.used)==1
+            assert not b.assist(51) and len(b.used)==1
             b.assisted=0
-            b.assist(43)
+            b.assist(51)
             b.toggle(next(i for i,w in enumerate(b.options) if w==words(b.best)[-1] and i not in b.used))
-            assert b.choose(0,44)['quality']==2
+            assert b.choose(0,52)['quality']==2
             if j+1<b.rounds:
                 b.next()
     for d in (1,2):
@@ -278,15 +291,15 @@ def render():
                 assert stage.partner is None
         assert patterns=={'centre','solo','trade','linked','mirror'}
         game.state='call'
-        game.advance_scene(1.)
+        game.advance_scene(1.8)
         assert game.stage.pan==1.
         game.state='answer'
-        game.advance_scene(.43)
+        game.advance_scene(.9)
         assert abs(game.stage.pan)<1e-6 and game.stage.sweep>.99
-        game.advance_scene(.5)
+        game.advance_scene(.9)
         assert game.stage.pan==-1.
         game.state='walk'
-        game.advance_scene(1.)
+        game.advance_scene(1.8)
         for seed in range(3):
             game.opening(random.Random(seed))
             assert game.z>7 and game.bar%4 and game.motion and game.approach
@@ -314,10 +327,10 @@ def render():
         game.rival=0
         game.mode=2
         game.start()
-        game.tick(8)
+        game.tick(20)
         frame('assist0')
         for j in (1,2):
-            game.tick(11.25)
+            game.tick(15.65)
             assert len(game.b.used)==j
             frame()
             time.sleep(.21)
@@ -347,7 +360,8 @@ def render():
         game.state='setup'
         for i in range(22):
             r.begin_drawing()
-            game.draw(SimpleNamespace(x=490,y=489,click=False))
+            with patch.object(r,'get_frame_time',return_value=1/30):
+                game.draw(SimpleNamespace(x=200,y=489,click=False))
             if i==21:
                 r.rl_draw_render_batch_active()
                 r.take_screenshot('tmp/rap-hover.png')
@@ -361,7 +375,7 @@ def render():
             game.stage.night=i%2==1
             game.start()
             for j in range(game.b.rounds):
-                game.tick(8)
+                game.tick(20)
                 assert game.state=='answer'
                 frame('play'+str(i) if j==0 else None)
                 if j==0:
@@ -370,17 +384,17 @@ def render():
                         bones,_,_,tips=stage.pose(index,sign*2.13,.7,-35*sign,'dance',10.,'linked',(1,24,32,16))
                         shoe=tips[3 if sign>0 else 2]
                         assert abs(shoe[1]-1.16)<.005 and .09<sign*shoe[0]<.14,(i,shoe)
-                    game.tick(game.b.limit*60/game.b.bpm+1)
+                    game.tick(game.b.limit*60/game.b.bpm+1.6)
                 else:
                     game.act(('commit',answer(game.b,j!=2)))
                 assert game.state=='reply'
                 if j==1:
                     assert game.last['comeback']
-                    game.age=.42
+                    game.age=1.55
                     frame('recovery'+str(i) if i<4 else None)
-                game.tick(11)
+                game.tick(20)
                 assert game.state=='reply' and game.break_end is not None
-                game.tick(1)
+                game.tick(2)
             assert game.state=='result'
             game.tick(.55)
             frame('end' if i==0 else None)
@@ -394,17 +408,17 @@ def render():
         game.act(('replay',0))
         for _ in game.tapes[game.pick]['log']:
             frame()
-            game.tick(5)
-            game.tick(5)
-            game.tick(1)
+            game.tick(20)
+            game.tick(20)
+            game.tick(2)
         assert game.state=='shelf'
         old=dict(game.tapes[0],log=game.tapes[0]['log'][:6])
         game.tapes.append(old)
         game.act(('replay',len(game.tapes)-1))
         for _ in range(6):
-            game.tick(5)
-            game.tick(5)
-            game.tick(1)
+            game.tick(20)
+            game.tick(20)
+            game.tick(2)
         assert game.state=='shelf'
         game.act(('state','watch'))
         for low in (False,True):
@@ -440,6 +454,7 @@ def render():
     from unittest.mock import patch
     with patch.dict('os.environ',SK242_INSPECT='1'):
         scene=Scene(None,None,'',1)
+    assert scene.lens.ready and scene.dof
     scene.prepare(.6)
     scene.audio.mute=True
     def host(x=-1,y=-1):
@@ -449,9 +464,46 @@ def render():
         assert scene.frame(ui,.01)
         r.end_mode_2d()
         r.end_drawing()
+    ui.click=False
+    scene.state='watch'
+    scene.stage.low=False
+    scene.bar=0
+    scene.bar_start=scene.beat
+    for scene.dof in (False,True):
+        times=[]
+        for j in range(55):
+            start=time.perf_counter()
+            host()
+            if j>=10:
+                times.append(1000*(time.perf_counter()-start))
+        print('Host focus',scene.dof,'ms p50 p95',np.percentile(times,[50,95]))
+    with patch.object(r,'is_key_pressed',side_effect=lambda k:k==r.KEY_SPACE):
+        scene.tick(.01)
+    frozen=scene.age,scene.motion
+    scene.tick(12)
+    assert scene.read_hold and scene.audio.pause and frozen==(scene.age,scene.motion)
+    with patch.object(r,'is_key_pressed',side_effect=lambda k:k==r.KEY_SPACE):
+        scene.tick(.01)
+    assert not scene.read_hold and not scene.audio.pause
+    scene.debug=False
+    scene.mode=2
+    scene.rival=0
+    scene.start()
+    scene.tick(20)
+    scene.tick(1.35)
+    assert scene.state=='answer' and scene.elapsed==0
+    for slow,untimed,beats in ((True,False,1),(False,True,0),(False,False,2)):
+        scene.act(('pace',0))
+        assert (scene.slow,scene.untimed)==(slow,untimed)
+        before=scene.elapsed
+        scene.tick(120/scene.b.bpm)
+        assert abs(scene.elapsed-before-beats)<1e-6
+    scene.debug=True
+    ui.click=True
     for scene.mode in range(4):
+        scene.rival=2
         scene.start()
-        scene.tick(8)
+        scene.tick(20)
         scene.tick(120)
         assert scene.state=='answer' and scene.elapsed==0
         host()
@@ -459,6 +511,17 @@ def render():
             scene.commit(0)
             assert scene.state=='reply'
             continue
+        if scene.mode==3:
+            j=scene.b.racks[0][0]
+            (x,y,w),_,_=scene.positions[j]
+            host(x+w/2,y+10)
+            host()
+            assert scene.b.used==[j]
+            (x,y,w),_,_=scene.positions[j]
+            host(x+w/2,y+10)
+            assert not scene.b.used
+            scene.act(('rack',0))
+            host()
         for i in (0,1,2):
             (x,y,w),_,_=scene.positions[i]
             host(x+w/2,y+10)
@@ -474,6 +537,7 @@ def render():
         scene.pause=''
         scale=min(w/1280,h/720)
         for expected,x in ((0,100),(2,902)):
+            scene.format_step=False
             point=r.Vector2(w/2+(x-640)*scale,h/2+120*scale)
             with patch.object(r,'get_mouse_position',return_value=point):
                 ui=Canvas()

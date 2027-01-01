@@ -15,6 +15,21 @@ TRACKS = [a+b for a,b in zip(read('bars.txt'),read('encores.txt'),strict=True)]
 PARTS = 4
 CREWS = read('crews.txt')
 HOOKS = read('hooks.txt')
+# The first 90 track IDs also occur in saved tapes. Each volume adds five
+# songs per courtyard, in crew order, without renumbering the earlier ones.
+PAGE = 5
+VOLUME = PAGE*len(CREWS)
+VOLUMES = len(TRACKS)//VOLUME
+
+
+def local_tracks(hood):
+    return [v*VOLUME+hood*PAGE+i for v in range(VOLUMES) for i in range(PAGE)]
+
+
+def owner(track):
+    return track%VOLUME//PAGE
+
+
 TEMPO = (86, 96, 108)
 STYLE = ('Соул', 'Треп', 'Брејк', 'Џез',
          'Труба','Уд','Лимени','Хармоника','Тапан','Канон',
@@ -35,15 +50,17 @@ def lines(track, part):
     return [row[1+3*i:4+3*i] for i in (part, (part+1)%PARTS)]
 
 
+ENDINGS = [[words(line)[-1] for line in row[2::3]] for row in TRACKS]
 STORIES = read('stories.txt')
 # In the story sections the displayed song is only a backing track.
 TOPICS = [set(tags.split()) for name,tags in read('topics.txt')]
+PLOTS = [name for name,_ in read('topics.txt')[len(TRACKS):]]
 
 
-def distractors(hood, track, start):
-    subject = track if 4 <= start < 12 else len(TRACKS)+hood
+def distractors(hood, track, start, plot=None):
+    subject = track if 4 <= start < 12 else len(TRACKS)+(hood*VOLUMES if plot is None else plot)
     return [i for i in range(len(TRACKS))
-            if i//5 != hood and TOPICS[subject].isdisjoint(TOPICS[i])]
+            if owner(i) != hood and TOPICS[subject].isdisjoint(TOPICS[i])]
 
 # Nouns, verbs, pronouns, modifiers and function words, in the game corpus.
 GRAMMAR = {word:index for index,row in enumerate(read('grammar.txt')) for word in row[0].split()}
@@ -59,7 +76,8 @@ def target(mode, rival):
 
 def pickups(hood, rival):
     row = SIGNATURES[hood*3+rival]
-    return list(zip(row[::2], row[1::2])) + CORNERS[hood*8:hood*8+8] + PICKUPS
+    count=len(CORNERS)//len(CREWS)
+    return list(zip(row[::2], row[1::2])) + CORNERS[hood*count:(hood+1)*count] + PICKUPS
 
 
 VERDICTS={
@@ -102,14 +120,16 @@ class Battle:
         self.target = target(mode, rival)
         self.score = 0
         self.log = []
-        local = list(range(hood*5, hood*5+5))
+        local = local_tracks(hood)
         # The local plot frames two complete four-exchange episodes.
         rng.shuffle(local)
         local.sort(key=seen.count)
         lead = local[0] if first is None else first
         follow = next(i for i in local if i != lead)
         self.deck = [lead, follow]
-        story = STORIES[hood*8:hood*8+8]
+        played=sum(owner(i)==hood for i in seen)
+        self.plot = hood*VOLUMES+(played//2)%VOLUMES
+        story = STORIES[self.plot*8:self.plot*8+8]
         self.script = (story[:4]+lines(lead,0)+lines(lead,2)
                        +lines(follow,0)+lines(follow,2)+story[4:])
         self.next()
@@ -119,22 +139,23 @@ class Battle:
         start = len(self.log)*width
         part = start%4
         track = self.deck[int(start>=8)]
-        self.title = (('Пролог','Прва','Втора','Расплет')[start//4]+' · '+TRACKS[track][0])
+        subject = TRACKS[track][0] if 4<=start<12 else PLOTS[self.plot]
+        self.title = ('Вовед','Прва','Втора','Расплет')[start//4]+' · '+subject
         rows = self.script[start:start+width]
         self.call, self.best, self.close = ['\n'.join(col) for col in zip(*rows)]
         self.prefix = []
-        self.limit = (32, 16, 10)[self.rival]*(1, 1.65, 1.5+.15*len(words(self.best)), 5)[self.mode]
+        self.limit = (40, 26, 18)[self.rival]*(1, 1.8, 1.6+.16*len(words(self.best)), 5)[self.mode]
         self.locked = False
         self.used = []
         self.assisted = 0
-        pool = distractors(self.hood,track,start)
+        pool = distractors(self.hood,track,start,self.plot)
         self.rng.shuffle(pool)
         # On harder levels the unrelated bars echo the ending of the target.
         # Rank a shuffled pool so ties still vary between visits.
         if self.rival and self.mode!=2:
             ending = words(self.best)[-1]
             def echo(i):
-                word = words(lines(i,part)[1 if self.mode==1 else 0][1])[-1]
+                word = ENDINGS[i][part+(self.mode==1)]
                 return sum(word[-n:]==ending[-n:] for n in range(1,1+self.rival))
             pool.sort(key=echo,reverse=True)
         if self.mode < 2:
@@ -150,15 +171,30 @@ class Battle:
                 extra=next((w for w in alternatives if GRAMMAR[w]==GRAMMAR[good[-1]]),
                            (alternatives or fair)[-1])
                 self.options = good[-3:]+[extra]
-                self.limit = 48
+                self.limit = 60
             else:
                 self.options = list((Counter(good) | Counter(fair)).elements())
-                spare = [w for i in pool for w in words(TRACKS[i][2]) if w not in self.options]
-                self.options += spare[:max(0,(1+self.rival)*len(good)-len(self.options))]
+                count=(1+self.rival)*len(good)
+                for i in pool:
+                    if len(self.options)>=count:
+                        break
+                    spare=dict.fromkeys(w for w in words(TRACKS[i][2]) if w not in self.options)
+                    self.options+=list(spare)[:count-len(self.options)]
         else:
             self.options = [s for r in rows for s in r[1:]]
             self.options += [lines(i,part)[0][1] for i in pool[:(0,6,8)[self.rival]]]
         self.rng.shuffle(self.options)
+        if self.mode==3:
+            # The guided rack deals only the current exchange, plus unrelated
+            # answers. The entire verse bank is still available with Tab.
+            self.racks=[]
+            related=set(self.best.splitlines()+self.close.splitlines())
+            extras=[i for i,s in enumerate(self.options) if s not in related]
+            for _,best,near in rows:
+                self.rng.shuffle(extras)
+                rack=[self.options.index(best),self.options.index(near)]+extras[:2*self.rival]
+                self.rng.shuffle(rack)
+                self.racks.append(rack)
 
     def assist(self, beats):
         """One pass per checkpoint. Never submit, replay an undo or place the final tile."""

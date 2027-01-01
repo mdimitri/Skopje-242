@@ -57,7 +57,7 @@ class Circles:
             return
         from . import street
         from .stage import Stage
-        from .battle import CREWS,HOOKS,TRACKS,STYLE
+        from .battle import CREWS,HOOKS,TRACKS,STYLE,local_tracks
         from .mix import Mix,speaker
         if self.visible!=i:
             self.close()
@@ -89,7 +89,8 @@ class Circles:
             self.bar_start=int(self.clock)
         stage.level=audio.level if audio else .25
         if audio:
-            song=i*5+self.bar//4%5
+            tracks=local_tracks(i)
+            song=tracks[self.bar//4%len(tracks)]
             mc=self.bar//4%3
             line=(HOOKS[song]+TRACKS[song][1:3])[self.bar%4]
             audio.mic(line,speaker(stage.keys[mc],CREWS[i][mc+1].split(':')[0]))

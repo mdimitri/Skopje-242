@@ -1,108 +1,324 @@
-Петка до Рекорд|bus school time
-Паркинг династија|car rent street
-Лифт до слава|home lift fame
-Кеј во два|river love bike
-Баскет без мрежа|sport love
-Студентски оброк|school food money
-Магла со поглед|weather home
+Петка до Рекорд|bus school time transport
+Паркинг династија|car money rent street
+Лифт до слава|fame home lift
+Кеј во два|bike love river
+Баскет без мрежа|love sport
+Студентски оброк|food money school
+Магла со поглед|home weather
 Кучешка смена|dog food home
-Кирија со сонце|home rent job
-Рок во јуни|school time coffee
-Пазарен курс|market food money
-Чаршиски часовник|time market barber bus
-Боза на вересија|food coffee money
-Тесно сокаче|car street barber
-Два јазика|market love money
-Ноќна смена|job time home
-Топлификација|home bills weather
-Работнички чевли|job money clothes
-Товарен воз|train home time
+Кирија со сонце|home job money rent
+Рок во јуни|coffee school time
+Пазарен курс|food market money shop
+Чаршиски часовник|barber bus market shop time transport
+Боза на вересија|coffee food money
+Тесно сокаче|barber car street
+Два јазика|love market money shop
+Ноќна смена|home job time
+Топлификација|bills home money weather
+Работнички чевли|clothes job money
+Товарен воз|home time train transport
 Дворен сервис|car tools
-Кисела вода|love food money
-Рампа|car money coffee
-Свадба во сабота|wedding love money music
+Кисела вода|food love money
+Рампа|car coffee money
+Свадба во сабота|love money music wedding
 Тегла за двајца|food love
 Прва плата|job money
-Дебармаалско кафе|coffee money job
-Слободно место|coffee clothes
-Скришна љубов|love gossip home
-Градски стадион|sport crowd
+Дебармаалско кафе|coffee job money
+Слободно место|clothes coffee
+Скришна љубов|gossip home love
+Градски стадион|crowd sport
 Куче на мени|dog food money
-Сончев удар|weather bills street
-Последна станица|bus time
-Дворско дерби|sport home
-Пат за странство|travel food rent
-Стара касета|music tape love
-Дожд во Тафталиџе|weather home car
-Скап квадрат|home rent
-Бучна проба|music home noise
-Велосипед|bike car street
-Соседска мрежа|home gossip signal
-Зелен пазар|market food money
-Споменик во сенка|street job weather
-Камен мост|river love money
-Шалтер|job time office
-Уличен свирач|street music money crowd
-Ново Лисиче|home travel
-Балконски вести|gossip home signal
-Недела со дупчалка|tools noise home
-Евтина струја|bills home time
-Клупа со потпис|love street
-Ченто во рикверц|car street
-Берберски муабет|barber money gossip
-Фалц патики|clothes market
-Локална лига|sport crowd
-Иселени другари|travel time wedding
-Влае на точак|bike street
-Матка за викенд|river travel car
-Семеен ручек|family wedding food
-Невработен со стаж|job office time
-Пластика по Вардар|river street
-Драчево експрес|bus food time
-Бавча во бетон|home food
-Летно кино|film love food
+Квадрат сенка|bills money rent street weather
+Двојка до крај|bus time transport
+Дуксер за статива|home sport
+Куфер на рати|food money rent travel
+Со молив на рикверц|love music tape
+Капка по капка|car home weather
+На квадрат|home money rent
+Метла по таван|home music noise
+Педала до даска|bike car street
+Туѓи пет црти|gossip home signal
+Кило памет|food market money shop
+Сенката на коњот|job street weather
+Два брега|love money river
+Фали печат|job office time
+Шапка за плата|crowd money music street
+Кој беше влезот|home travel
+Балкон у живо|gossip home signal
+Бургија на бис|home noise tools
+Пола цена, дупла смена|bills home money time
+Под фарбата|love street
+Рикверц до дома|car street
+Кратко од страна|barber gossip money
+Четврта црта|clothes market shop
+Деветка на клупа|crowd sport
+Соба со шест часовници|time travel wedding
+Курирка на писта|bike street
+До Матка на мир|car river travel
+Ај уште една|family food wedding
+На пракса од пелени|job office time
+Пловечки маркет|river street
+Драчево експрес|bus food time transport
+Бавча во бетон|food home
+Летно кино|film food love
 Микрофон на кабел|music noise
-Последен бис|music fame crowd
+Последен бис|crowd fame music
 Немиот лифт|home lift tools
-Сателит|home gossip signal
-Паркинг за двајца|car street
-Слика за лична|office film money
+Сателит|gossip home signal
+Паркинг за двајца|car love street
+Слика за лична|film money office
 Режисерски стол|film job
-Чекори|sport bus money
-Дупната топка|sport bike weather
-Тројка за дома|sport school
-Дрес на позајмица|clothes sport family
-Трибина|sport crowd home
-Редукција|home bills food
-Сервис|music tools money
-Дедо на етер|signal family time
-Бучава|tools noise home music
-Касета|music tape family
-Кусур|money market
+Чекори|bus money sport transport
+Дупната топка|bike sport weather
+Тројка за дома|school sport
+Дрес на позајмица|clothes family sport
+Трибина|crowd home sport
+Редукција|bills food home money
+Сервис|money music tools
+Дедо на етер|family signal time
+Бучава|home music noise tools
+Касета|family music tape
+Кусур|market money shop
 Крој по мера|clothes money
 Чај за двајца|coffee love
-Вез на дрес|sport clothes
+Вез на дрес|clothes sport
 Последна проба|clothes money
-Ѕвонче|street bike noise
+Ѕвонче|bike noise street
 Празна гума|bike tools
-Под мост|river love
+Под мост|love river
 Гаражен бенд|music noise tools
 Круг до дома|bike home time
-Аеродром|film music home
-Карпош|food school music
-Чаир|market money music
-Железара|job tools music
-Кисела Вода|wedding music car money
-Дебар Маало|coffee gossip time film
-Ѓорче Петров|bus sport food
-Тафталиџе|rent home music
-Центар|music street river money
-Ново Лисиче|home gossip love
-Ченто|travel signal car
-Влае|bike food family
-Драчево|film family love
-Аеродром · Стар|film weather home
-Аеродром · Јане|sport crowd
-Кисела Вода · Татарчев|signal home music bills
-Чаир · Кемал|wedding clothes family
-Хром|bike river sport
+Перење пари|clothes home money
+Кучиња на распуст|dog gossip home
+Ситно за крупно|food money shop
+Прва постава|crowd music sport
+Анонимна пријава|gossip home music
+Стара плоча|money music shop
+Честенка од менза|food job money
+Фризер на клупа|barber clothes money
+Кејски спринт|bike river sport
+Цимерски мир|food home school
+Чај од сабајле|coffee market shop time
+Патики од тезга|clothes market money shop
+Ќебап на метар|food job market shop
+Под Кале|film gossip love
+Бакарен бит|market music shop tools
+Старо железо|job metal money
+Без пауза|food job time
+Микрофон од цевка|home music tools
+Кошула за шеф|clothes job money
+Прашина на хауба|car home weather
+Флаши на рамо|food home job
+Во Расадник|love sport street
+Мебел по мерка|home job tools
+Празен плик|gossip money wedding
+Летна горештина|bills home money weather
+Нема паркинг|car home street
+Бучава неделна|gossip home music
+Кратка во живо|coffee gossip music
+Стол до асфалт|coffee job street
+Тајна на лист|film money music
+Калфа со ѓон|clothes job shoes work
+Тезга со биографија|market money shop
+Мост на збор|friends friendship river
+Дерби на кабел|gambling match music
+Резервен клуч|home money rent
+Мерка за среќа|clothes mall money shoes
+Портир без смена|gossip home love
+Евтина смена|bills home money music
+Клупа со резервација|love money park rent
+Имате за кусур?|rain taxi transport travel weather
+Кој слика кого|city phone tourist
+Рампа у глава|car money parking
+Реклама со поглед|billboards home job
+Плик за две смени|family job money work
+Без влезница|door friends music
+Клуч од лифт|bills home money neighbours
+Авион на чекање|flight park travel
+Влез со шифра|door gossip tech
+Работна рака|job money tools
+Цвет од улица|flowers job love work
+Мешавина|fuel money motor
+Капар за лето|fees holiday money
+Празен фрижидер|bills home kitchen money poverty
+Школа за шверц|business clothes market shoes shop
+Бит од гаража|car music tools
+Бас на две гуми|bike job music work
+Клупа со влезници|home money street
+Дупка со адреса|car construction street
+Кој ќе ме собере|friends money transport
+На плажа без море|river summer weather
+Сменоводец|job money night
+Џамлии|games kids memory
+Поштарот|gossip love mail
+Дваесет вагони|street time train transport
+Скара на кредит|debt food money weekend
+Свадба на диск|family film wedding
+Клуч под саксија|gossip home trust
+Зум|fame film gossip
+Под кирија|home money rent
+Прослава на тераса|home noise wedding
+Шут у мрак|bills money night sport
+Мрежа од врвки|clothes home sport
+Баскет на заем|money rent sport
+Патиките|clothes fame sport
+Тајмаут|love phone sport
+Фазомер|bills home money rent
+За кафе|coffee job money
+Црна хроника|gossip signal street
+Три рати|debt food money
+Ѕвони двапати|home love music
+Лена Лак|job money music
+Златна нараквица|clothes fame market shop
+Дует преку излог|love market music shop
+Калдрма|clothes shoes street weather
+На вересија|debt family market money shop
+Сајла|bike love tools
+Рекордер|bike sport time
+Крадец на точаци|bike crime street
+Задно седиште|bike love summer
+Пикник на кеј|food friends river
+Пет квадрати тераса|bills home money rent
+Падна системот|money shop tech technology
+Буре за дожд|car street weather
+Селидба без гајле|home job lift
+Достава до врата|bike food job
+Кеси од маркет|food money shop
+Парк до парк|park sport weather
+Радио маало|gossip home music
+Концерт во дом|crowd music school
+Тетратка на црта|art money school
+Чорапи за сите|clothes market money shop
+Ситен саат|job school time
+Ситни поправки|job money tools
+Една песна за мостот|art music river
+Дуел у ред|crowd food market shop
+Придонеси|health job money
+Бит од лим|home music tools
+Бели дробови|health home weather
+Алат на заем|home money tools
+Радио смена|gossip job music
+Вреќа за бокс|home noise sport
+Свирка под прозор|gossip love music
+Кеш или картица|job money shop
+Сончева|money rent street weather
+На гости кај кум|food home wedding
+Кило оговарање|coffee gossip home
+Свирка за бакшиш|coffee money music
+Седма тура|coffee food money
+Лисја на шанк|coffee park weather
+Фотограф на мени|coffee film food
+Нема ситно|money shop
+Ноќен чувар|job night work
+Спрат погоре|home love
+Бесплатна достава|delivery food job work
+Куќен бенд|band home music
+Службена кола|business car money rent
+Истата фризура|barber clothes fashion hair money
+Два метра двор|car neighbour neighbours parking yard
+Строго доверливо|gossip music phone
+Улица без сонце|construction money park
+Појадок у два|food job night work
+Три акорди|guitar music school
+Кеса за пат|family food travel
+Прва дождовна капка|street taxi transport weather
+Звучна проба на Камен|music river street
+Спортска сала|basketball clothes gym shoes sport
+Кабел низ прозор|music party terrace
+Скара на балкон|food home neighbours
+Гласовна порака|love music phone voice
+Кој паркирал|basketball car parking sport street
+Невеста од слика|love phone wedding
+Седиште позади|bus commute school transport
+Прашина по дрес|football sport street
+Штрајк на врата|family job money work
+Кој е најјак|challenge music street
+Од греда до греда|football river sport
+Место до прозор|bus street transport
+Касета од ќале|family music tape
+Газда на каиш|dog dogs walk weather
+Тигањ у воздух|family food friends
+Бунар|home summer water
+Петок на пазар|family market money shop
+Кладилница|luck money sport
+Селидба|friends home lift
+Рими на рати|debt money music status
+Нема батерија|film job phone work
+Натпис на ѕид|love paint street
+На оглас|film job money
+Скала за слава|fame film gossip
+Покана за премиера|fame film friends
+Стар паркет|home sport tools
+Сирена|noise sport time
+Петта лична|fight rules sport
+Победа за слика|fame film sport
+Сениори|family memory sport
+Станарски совет|bills home money politics
+Лош контакт|love phone signal
+Кабел преку двор|crowd home music
+Плоча од татко|family music tape
+Покрив|home music weather
+Кафе на нога|coffee job time
+Шивачка машина|clothes music tools
+Долг ракав|clothes games money
+Изгубено копче|clothes love street
+Ден за попуст|job market money shop
+Картонче у спици|bike memory music
+Нова патека|bike politics street
+Во шеста|bike ego sport
+Казна за ѕвонење|family home noise
+Киоск во Хром|food market money shop
+Клип пред Скопјанка|film home music
+Домашен совет|bills home money music
+Дуел у парк|crowd music sport
+Бон за двајца|food money school
+Изгубено куче|dog home music
+Изложба во магла|art film weather
+Од тезга до студио|market money music shop
+Часовникот го снема|gossip market shop time
+Калдрма во живо|film music street
+Смена за сцена|job music tools
+Искра на турнеја|job music train transport
+Мајстор за врати|home music tools
+Венчавка на рати|car money wedding
+Шише за спот|film food job
+Кој ја крена рампата|car time train transport
+Филм од тераса|film gossip love
+Две сметки|coffee job money
+Парк пред концерт|crowd music park
+Дресови у двојка|bag bus food football sport transport
+Мртва точка|car garage job music work
+Летен екран|cinema film laundry movie rain screen weather
+Студио за двајца|car garage keys money music rent
+Петта жица|concert guitar money music neighbours
+Цело маало на едно црево|garden money plants price water weather
+Шапка на калдрма|fountain money music street
+Гајби за стан|food home market money rent shop
+Биста на рати|art job money monument
+Деветта врата|delivery flower flowers gossip love
+Кружна тура|bike bus job night tools transport work
+Снимка за дома|music neighbours tape travel
+Ченто у група|friends motor music travel
+Салон со поглед|barber clothes hair job money shoes shop
+Местенка сред Ченто|crowd music sport wedding
+Две тркала помалку|bike delivery family food friends
+Летен термин|boat home river travel weather
+Фонд за клупа|money music wood
+Чаршав меѓу борови|family film love
+Нема превоз|bus job money transport
+Босилка го брани дворот|food home money rent
+Седум дена до Кан|film home money
+Нора пред камера|film gossip love
+На заем|film friends money
+Петмина од клупа|crowd sport
+Два коша без мрежа|money school sport
+Клупски рекорд|family memory sport
+Подрумско радио|bills home money music signal
+Искра у мрак|bills family home money
+Снимка за брат ми|family music tape
+Костум за цел влез|clothes family wedding
+Девојка зад тезга|clothes love market shop
+Крал на кусурот|debt market money shop
+Трка по кеј|bike river sport
+Гаража кај Сања|bike home money rent tools
+Писмо низ Вардар|family memory river
