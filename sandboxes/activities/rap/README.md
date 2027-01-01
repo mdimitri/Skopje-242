@@ -77,7 +77,7 @@ Test a quick hit, miss, comeback, partial rhyme and timeout. The verdict pops at
 
 ## Replay
 
-From the results or P → Мои снимки, press X to export the chosen replay to rap battles in the game folder. ESC cancels. Video uses the Windows Media Foundation writer from tools/promo/mp4.py, H.264 at 1920 × 1080, 30 fps and 12 Mbps with 48 kHz AAC. Each frame is drawn at 4K and halved for smooth edges. The game regenerates performances from the saved words, result, beat and crew. It honours M and V. It does not record desktop audio, microphone input or time spent deciding. Demo cuts wait for speech off the video clock, hand off on sixteenth notes and layer reactions over the next turn. Automatic shots punch in on cuts. The high-detail lens adds radial blur and colour grading. Check a cancelled export, a second export and playback with audio.
+From the results or P → Мои снимки, press X to export the chosen replay to rap battles in the game folder. ESC cancels. Video uses the Windows Media Foundation writer from tools/promo/mp4.py, H.264 at 1920 × 1080, 30 fps and 8 Mbps with 48 kHz AAC. Each frame is drawn at 4K and halved for smooth edges. The game regenerates performances from the saved words, result, beat and crew. It honours M and V. It does not record desktop audio, microphone input or time spent deciding. Demo cuts wait for speech off the video clock, hand off on sixteenth notes and layer reactions over the next turn. Automatic shots punch in on cuts. The high-detail lens adds radial blur and colour grading. Check a cancelled export, a second export and playback with audio.
 
 ## Listening pass
 

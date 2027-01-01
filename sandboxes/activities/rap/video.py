@@ -17,7 +17,7 @@ class Export:
         folder.mkdir(parents=True,exist_ok=True)
         self.path=folder/(datetime.now().strftime("Rap-%Y%m%d-%H%M%S-%f")+".mp4")
         self.tmp=self.path.with_suffix(".partial.mp4")
-        self.writer=Writer(str(self.tmp),W,H,FPS,12_000_000)
+        self.writer=Writer(str(self.tmp),W,H,FPS,8_000_000)
         self.small=r.load_render_texture(W,H)
         # Captions are drawn at 4K, so swap in a larger glyph atlas for the clip.
         self.fonts,self.base=dict(font._fonts),font.BASE
