@@ -30,7 +30,7 @@ Run the game Python on sandboxes/activities/rap/test_rap.py --render from the ro
 
 ## Writing and motion checks
 
-Use the [slang reference](../../../docs/Skopje_slang_bible.txt) for conversational turns, the almanac for source provenance and the rulebook for scene, pivot, breath and rhyme. Examples include the double meaning of петка and a parking throne in Аеродром, and бунела as percussion in Карпош. Keep crew biography in the signature pair. The source studies are separate from playable text.
+Use the [slang reference](../../../docs/Skopje_slang_bible.txt) for conversational turns, the almanac for source provenance and the rulebook for scene, pivot, breath and rhyme. In Аеродром, петка can mean the bus or a school grade. In Карпош, cutlery becomes percussion. Check each group of 28 calls with both replies. The three final words must differ. For example, тест, шест and несвест all carry the ending. The winning reply turns a bus delay into a wait long enough to graduate. The near miss takes the school grade literally. Rhyme helps sell both choices. It does not award points. Keep crew biography in the signature pair. The source studies are separate from playable text.
 
 Check a gold hover against the lime selection and move off before clicking. Compare a fast clean reply, a rhyme with a literal misunderstanding, a miss and an expired answer. A stronger burst and longer speed bar reward quicker responses. Use the same camera while the dancer crosses the circle. The 24 step patterns alter foot placement, knee lift, arms and twist. The crowd draws 24 gestures per standing fan in separate bags. These are procedural motions on the existing rigs. Check contact and joints especially during turns. The clip is still a stylised rehearsal.
 

@@ -51,8 +51,10 @@ def rules():
     replies=set()
     for h in range(len(CREWS)):
         local=STORIES[h*8:h*8+8]+[t[k:k+3] for t in TRACKS[5*h:5*h+5] for k in range(1,13,3)]
+        assert len(local)==28
         for call,best,near in local:
             assert tuple(words(call+' '+best)) not in warmups
+            assert len({words(s)[-1] for s in (call,best,near)})==3, (call,best,near)
             for line in (best,near):
                 key=tuple(words(line))
                 assert key not in replies,line
