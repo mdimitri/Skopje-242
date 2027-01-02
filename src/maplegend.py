@@ -39,7 +39,7 @@ def build(sim, pois, compounds):
     for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():
         out.append(("station", x, y, name, None, 0.0))
     out += [("station", p[0], p[1], p[3], None, 0.0) for p in pois if p[2] == "transport" and "автобуска станица" in p[3].lower()]
-    out += [("wash", x, z, "Автоперална", None, 0.) for x, z, _ in getattr(sim.w, "wash_bays", {}).values()]
+    out += [("wash", x, z, "Автоперална • Спринт 242 пеш", None, 0.) for x, z, _ in getattr(sim.w, "wash_bays", {}).values()]
     return out
 
 

@@ -12,7 +12,8 @@ GAMES = {"ajvar": ("Сезона на ајвар", "sandboxes.activities.ajvar.s
          "vulcanizer": ("Вулканизер", "sandboxes.activities.vulcanizer"),
          "fishing": ("Риболов", "sandboxes.activities.fishing"),
          "pigeon": ("Гулаб", "sandboxes.activities.pigeon.game"),
-         "rap": ("Меѓу блокови • Рап дуел", "sandboxes.activities.rap.game")}
+         "rap": ("Меѓу блокови • Рап дуел", "sandboxes.activities.rap.game"),
+         "sprint": ("Спринт 242 • Трка", "sandboxes.activities.sprint.game")}
 INK = (35, 29, 26, 255)
 PAPER = (255, 239, 204, 255)
 GOLD = (246, 181, 73, 255)
@@ -164,6 +165,9 @@ def panel(ui, error, games, choice):
     elif games[choice] == "fishing":
         lines = ("Избери место и мамка.", "Држи над водата и пушти.", "Чекај да повлече настрана.",
                  "Лев клик    Крени ја трската", "Тркалце    Намотувај", "Десен клик    Попушти")
+    elif games[choice] == "sprint":
+        lines = ("242 метри на затворена патека.", "Q / E    Југо или четири тешки камиони", "A / D    Избери противник",
+                 "W    Гас     Space    Смени брзина", "Shift    Турбо     B    Камионска сирена", "Пробните рекорди се привремени.")
     elif games[choice] == "rap":
         lines = ("Пробен двор со 13 маала.", "Q / E    Смени маало", "W    Пријди до екипата",
                  "E    Гледај    U    Рапувај", "Избери противник и врати рима.", "Нема локации во градот.")
@@ -177,7 +181,7 @@ def panel(ui, error, games, choice):
     for i, line in enumerate(lines):
         text(line, 644, 250+43*i, 21, INK, i == 2, 448)
     if error:
-        text(error, 125, 558, 18, GOLD, True, 1100)
+        text(error, 609, 558, 18, GOLD, True, 545)
     if ui.button(125, 600, 160, 42, "Назад", RED):
         return "back"
     return pick
@@ -200,7 +204,7 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
     font.clear_latch()
     try:
         while not rl.window_should_close():
-            if music and key == "rap":
+            if music and key in ("rap", "sprint"):
                 if music.ok and not music.paused and not music.stopped and music.snd is not None:
                     music.toggle()
                     resume_music = True

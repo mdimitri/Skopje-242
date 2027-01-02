@@ -771,3 +771,15 @@ In the later Меѓу блокови review, even a separate grammar legend comp
 Меѓу блокови • Watch the approach from the first frame. In the first capture the camera started inside a wall. Later, the player blocked a paired freeze. Leave room behind the walker and move the spectator clear of the landing spots. The dancers now meet sole to sole at a shared height despite different leg lengths. We checked the contact pose across all 18 crews. Try the same test with a basketball handoff between players of different heights. Freeze the pass at contact, then replay at full speed to check the release.
 
 Меѓу блокови • In Аеродром the bus joke needs a moment to land. A full board of replies also hid the person holding the mic. We split the opponent and format choices, marked the speaker and dealt one line at a time. In matched wide shots the windows softened while the dancers and DJ stayed clear. For a basketball replay, keep both players and the ball sharp during a pass. Try the cut again with camera motion off. Pause on the handoff, name the receiver and check that the next control is still readable. Test that last step with a new player.
+
+## 21   Спринт 242
+
+### Judge both cars at the same instant
+
+The first finish camera put a gantry post across both cars. From inside the barrier the front bumpers and painted line stay visible, even with 0.051 seconds between the two finishes. Measure at the bumper on each model. When the leader crosses, interpolate both positions to that instant. Keep the clock running for the other driver.
+
+During a hot launch, wheelspin pushed the tachometer into the shift band at walking speed. The dashboard now names the slip and waits until the car can shift. Test by holding W through the countdown, then retry with 3300 to 4600 rpm on green. Compare the first prompt, tyre marks and finish slip.
+
+The automated tests put both cars across the line within one simulation step and compared runs at 20, 30, 60 and 144 frames per second. A human player still needs to judge the timing by ear. In a rowing game, try the same finish test with different bow lengths and check that a bridge pier never hides the winner.
+
+In Тешка смена, the first diesel balance let the fire engine beat a clean mixer run even with five good changes. Reducing the rival’s pull and delaying its launch gave all four trucks a way to win. Try one early shift, then make two clean changes and check that boost becomes available. The automated test won all twelve ordered truck pairings at 20, 60 and 144 frames per second. Try the same recovery in a rhythm game where two good beats after a miss bring back the solo.

@@ -8,6 +8,10 @@
 
 ## Starting point
 
+**[Спринт 242](../sandboxes/designs/sprint.md) and Тешка смена** — `run.bat sandbox sprint` opens practice. On foot in solo play, press U in a manual wash bay. Q/E cycles the Yugo, semi, tanker, mixer and fire engine. A/D selects a rival. Use `python tools/test_sprint.py --render`. The timing tests cover three car races, twelve truck pairings, a sub-tick finish, a missed shift, recovery, a timeout and separate records. Both default and installed detailed mesh paths passed the hidden-window tests. Checked the picker, pause, a PNG export, a temporary slot round trip and approach coordinates at all 62 cached bays. The car wash and traffic data stay unchanged. Revert the sprint change to withdraw the activity. Existing slots keep the extra shelf key.
+
+On the RTX 4070 Laptop GPU, the final hidden runs measured median frame submission of 1.05–1.22 ms at 1280 × 720 and 1.10–1.35 ms at 854 × 480, excluding screenshot frames. These runs used different vehicles and cameras. They measure CPU elapsed time through presentation, not isolated GPU cost. Captures exposed a blocked finish camera, a premature shift hint during wheelspin and a cropped semi. We moved the finish camera, gated the hint and widened the truck views. The strip uses an inferred industrial backdrop, procedural surfaces and approximate shadows. The city cast and vehicle detail remain stylised. Human timing and audio review, a live walk through the city and a wider hardware pass remain open.
+
 | Reference | What was verified | Boundary |
 |---|---|---|
 | Catalogue revision `78fdbb57`, Word blob `5af6aa3ffaf85eded2b7edca1eeb072d929d03eb` | 108 numbered headings including 11 within 07, plus 30 photography assignments | Heading numbers are permanent. Assignments are part of 21. |

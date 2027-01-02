@@ -27,6 +27,15 @@ def offer(sim,rain):
     p = sim.walker
     if getattr(sim,"rap",None) and sim.rap.offer is not None:
         return "rap",sim.rap.offer
+    if p.z <= .15 and not getattr(p, "roof", None):
+        for name, (x, z, angle) in getattr(w, "wash_bays", {}).items():
+            dx, dz = p.x-x, p.y-z
+            if dx*dx+dz*dz > 21:
+                continue
+            c, s = math.cos(angle), math.sin(angle)
+            if abs(dx*c+dz*s) <= 3.8 and abs(dz*c-dx*s) <= 2.45:
+                if p.az is None or abs(p.az-w.ground_y(x,z)) < .8:
+                    return "sprint", name
     shore = water_view(w,p)
     if shore:
         x,z = p.x,p.y
@@ -63,7 +72,8 @@ def water_view(w,p):
 
 
 def prompt(key,sw,sh):
-    message = "[U]  "+("Рап дуел • Гледај или влези во кругот" if key=="rap" else "Вулканизер" if key=="vulcanizer" else "Риболов")
+    message = "[U]  "+{"rap": "Рап дуел • Гледај или влези во кругот", "vulcanizer": "Вулканизер",
+                       "sprint": "Спринт 242 • Ај на една трка, комшија!", "fishing": "Риболов"}[key]
     width = font.measure_text(message,22,True)
     y = int(sh*.69)
     rl.draw_rectangle_rounded((sw/2-width/2-18,y-7,width+36,42),.34,6,(19,35,39,230))
