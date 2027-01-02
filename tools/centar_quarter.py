@@ -14,7 +14,7 @@ import centar_bazaar as bazaar
 import centar_river as river
 from centar_buildings import ROOT, ring
 from centar_facade import Building, Wall
-from centar_gtc import plate
+from centar_gtc import Signs, plate
 from centar_sector import BRICK, BRICK_D, GRAVEL, bricks, sheet, steps
 from centar_stack import STEEL, Frame, cooler, edges, lid, mast, panes, parapet, plant, rails, seams, stack
 
@@ -142,10 +142,24 @@ def entrance(m, site, at, text=None, wide=5., col=WHITE, ink=(44, 54, 74), canop
     return w, c
 
 
+class Open(Signs):
+    """Roof that people walk under. The game has no house there, so the model stands by itself: built on y = 0, set on the ground at the end."""
+
+    def __init__(self, q):
+        super().__init__(*np.mean(q, 0))
+        self.ring = [tuple(map(float, c)) for c in q]
+
+    def write(self, name, title):
+        y = float(np.mean([river.W.ground_y(*c) for c in self.ring]))
+        self._pos = [[v+np.array((0, y, 0), np.float32) for v in b] for b in self._pos]
+        self.solids = [[x, z, r, lo+y, hi+y] for x, z, r, lo, hi in self.solids]
+        super().write(name, self.ring, title)
+
+
 def canopy(way, name, h, col, posts=3.6, slab=.35):
     """Porch on thin columns that people walk through."""
     q = ring(way)
-    m, p = Building(q), sh.Polygon(q)
+    m, p = Open(q), sh.Polygon(q)
     plate(m, p, h, h+slab, col, edge=WHITE)
     lid(m, p, h-.01, PALE, -1)
     for a, b, o in edges(p):
@@ -159,8 +173,7 @@ def canopy(way, name, h, col, posts=3.6, slab=.35):
     c = p.centroid
     for d in -2.4, 2.4:
         m.block(c.x+d, h-.08, c.y, .5, .07, .5, (236, 232, 214), light=m.pane())
-    s = p.minimum_rotated_rectangle.centroid
-    m.write(name, "Покриен влез", noSkirt=True, walls=[[[round(s.x+dx, 2), round(s.y+dz, 2)] for dx, dz in ((-.01, -.01), (.01, -.01), (.01, .01), (-.01, .01))]])
+    m.write(name, "Покриен влез")
 
 
 # ------------------------------------------------------------------------------------------ institutes
@@ -188,7 +201,8 @@ def history():
     m.pipe((x[0], -1, x[2]), (x[0], 8.6, x[2]), .055, .04, (226, 226, 222), n=8, mat=1)
     m.flag(x[0], 8.4, x[2], turn(w))
     m.write("osm_6984036_History_Institute", "Институт за национална историја")
-    canopy(1496318360, "osm_1496318360_History_Porch", 3.3, CONC)
+    canopy(1496318360, "osm_square_history_porch", 3.3, CONC)
+    canopy(1496318375, "osm_square_academy_walk", 3.2, CONC)
 
 
 def literature():
@@ -707,7 +721,7 @@ def petrol():
 def link():
     """Glass bridge between the television tower and the radio house."""
     q = ring(1355037881)
-    m, rng = Building(q), random.Random(24)
+    m, rng = Open(q), random.Random(24)
     p = sh.Polygon(q)
     y0, y1 = 4.6, 8.2
     plate(m, p, y0-.5, y0, CONC, edge=(206, 202, 190))
@@ -723,8 +737,7 @@ def link():
                 m.solid(x[0], x[2], .4, -1, y0)
         else:
             w.quad(0, w.L, y0, y1, 0, PALE)
-    c = p.centroid
-    m.write("osm_1355037881_Broadcast_Link_Bridge", "Премин", noSkirt=True, walls=[[[round(c.x+dx, 2), round(c.y+dz, 2)] for dx, dz in ((-.01, -.01), (.01, -.01), (.01, .01), (-.01, .01))]])
+    m.write("osm_square_broadcast_link_bridge", "Премин")
 
 
 def booth():
@@ -741,7 +754,7 @@ def booth():
 
 def pumps():
     q = ring(476219178)
-    m, p = Building(q), sh.Polygon(q)
+    m, p = Open(q), sh.Polygon(q)
     h = 4.8
     plate(m, p, h, h+.9, (232, 232, 228))
     lid(m, p, h-.01, (236, 236, 232), -1)
@@ -771,8 +784,7 @@ def pumps():
         for s in -2, 2:
             a, b = f(u+s, V/2+2.)
             m.block(a, h-.06, b, .7, .05, .7, (244, 242, 226), yaw=f.yaw, light=m.pane())
-    k = p.centroid
-    m.write("osm_476219178_Filling_Station_Canopy", "Бензинска пумпа", noSkirt=True, walls=[[[round(k.x+dx, 2), round(k.y+dz, 2)] for dx, dz in ((-.01, -.01), (.01, -.01), (.01, .01), (-.01, .01))]])
+    m.write("osm_square_filling_station_canopy", "Бензинска пумпа")
 
 
 # ------------------------------------------------------------------------------------------ church of the Mother of God
@@ -952,7 +964,7 @@ def church():
     for base in (x, 21.3, z), (*at(uw-3.3, 0, R)[:1], R, at(uw-3.3, 0, R)[2]), (c[0], 7.8, c[1]):
         m.pipe(base, (base[0], base[1]+1.5, base[2]), .05, .05, (206, 166, 70), n=6, mat=1)
         m.block(base[0], base[1]+.95, base[2], .75, .09, .09, (206, 166, 70), yaw=a0+math.pi/2, mat=1)
-    m.write("osm_175391004_Mother_of_God_Church", "Црква Пресвета Богородица", walls=[[list(map(float, f(u, v))) for u, v in ((3., -W+2.6), (uw, -W+2.6), (uw, -B), (U, -B), (U, B), (uw, B), (uw, W-2.6), (3., W-2.6))]])
+    m.write("osm_175391004_Mother_of_God_Church", "Црква Пресвета Богородица", walls=[list(map(float, f(u, v))) for u, v in ((3., -W+2.6), (uw, -W+2.6), (uw, -B), (U, -B), (U, B), (uw, B), (uw, W-2.6), (3., W-2.6))])
 
 
 BUILD = dict(history=history, literature=literature, interior=interior, police=police, clinic=clinic, revenue=revenue, business=business, college=complex_,

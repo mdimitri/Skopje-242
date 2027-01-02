@@ -15,6 +15,7 @@ round: [x, z, radius]: this corner of the outline is round and carries a turret 
 faces: [{"at": [x, z], ...}]: other bays, short, gallery, gable, crest or step (parapet raised by so much) for the wall nearest to that point.
 party: colour of the walls towards the neighbours.
 gable: share of the front under a curved gable.   pilaster: colour of the pilasters.
+flue: this many chimneys on a tiled roof.
 lived: coolers and blinds on the yard side too, rain pipes, more on the roof, stair entrances with porch, steps, bench and bin.
 parts: several buildings on one outline. Each has its own keys and takes what lies right of its "cut" line, the last one the rest.
 """
@@ -517,6 +518,15 @@ def block(m, spec, plot, near, rng, extra, lanes):
     ringed, kind = [tuple(c) for c in q2], spec.get("roof", "flat")
     if kind == "tile":
         bazaar.roof(m, q2, plot.free, top, shade(rng.choice(((186, 92, 62), (172, 84, 56), (160, 78, 54))), rng.uniform(.94, 1.06)), rng, wood=(96, 70, 48), wall=party, over=spec.get("eaves", .55))
+        edge, inside = sh.Polygon(q2).exterior, sh.Polygon(q2).buffer(-1.2)
+        for _ in range(spec.get("flue", 0)*(not inside.is_empty)):
+            x0, z0, x1, z1 = inside.bounds
+            x, z = next((p for p in ((rng.uniform(x0, x1), rng.uniform(z0, z1)) for _ in range(30)) if inside.contains(sh.Point(p))), inside.representative_point().coords[0])
+            h = min(3.6, bazaar.SLOPE*edge.distance(sh.Point(x, z)))+1.
+            m.block(x, top-.2, z, .55, h, .5, COL["brick"])
+            m.block(x, top-.2+h, z, .72, .1, .66, shade(wall, .8))
+            for d in (-.13, .13):
+                m.turned(x+d, z, [(.09, top-.1+h), (.08, top+.15+h)], (150, 80, 56), n=7)
     elif kind == "mansard":
         mansard(m, ringed, plot.free, top, look, rng)
     elif kind == "set" and sh.Polygon(q2).buffer(-2.4).area > 30:
