@@ -1,5 +1,6 @@
 """Fixed-step drag racing. Distance is measured at each front bumper."""
 from dataclasses import dataclass
+from .hill import Ride, resistance
 
 DISTANCE = 242
 HZ = 120
@@ -46,6 +47,10 @@ TRUCKS = {
               "Добро е, само гордоста ми чади."),
 }
 FLEET = (0, *TRUCKS)
+
+
+def record_key(kind, rival):
+    return ("hill/" if kind else "")+f"{kind}/{rival}"
 
 
 @dataclass(frozen=True)
@@ -97,6 +102,7 @@ class Car:
     clean: int = 0
     launch: str = ""
     finish: float = 0.
+    ride: Ride | None = None
 
     @property
     def box(self):
@@ -140,7 +146,7 @@ class Car:
         if box is DIESEL:
             truck = TRUCKS[self.kind]
             torque = .65+.35*min(1., self.rpm/1450)
-            force = (4.4-.41*(self.gear-1))*power*torque*(truck.low if self.gear<=3 else truck.high)
+            force = (5.1-.41*(self.gear-1))*power*torque*(truck.low if self.gear<=3 else truck.high)
         else:
             torque = .57 + .43*min(1., self.rpm/4800)
             force = (7.2-.84*(self.gear-1))*power*torque
@@ -150,6 +156,8 @@ class Car:
             force += 2.6 if box is DIESEL else 4.1
         thrust = force if gas and self.cut <= 0 else 0.
         drag = .32+.00135*self.speed**2
+        if box is DIESEL:
+            drag += resistance(self.x)
         if self.finish:
             thrust, drag = 0., 10.
         self.speed = min(top, max(0., self.speed+(thrust-drag)*dt))
@@ -158,6 +166,9 @@ class Car:
         self.cut = max(0., self.cut-dt)
         self.boost = max(0., self.boost-dt)
         self.x += self.speed*dt
+        if self.ride:
+            fuel = (.52+.11*thrust) if thrust else 0.
+            self.ride.step(dt, self.x, self.speed, thrust, fuel)
         if not self.finish and self.x >= DISTANCE:
             self.finish = t+dt-(self.x-DISTANCE)/self.speed
 
@@ -168,10 +179,14 @@ class Race:
         self.player, self.other = Car(kind), Car(rival.kind)
         self.player.rpm = self.player.box.idle
         self.other.rpm = sum(self.other.box.launch)/2
-        self.key = f"{kind}/{rival.kind}"
+        if kind:
+            self.player.ride = Ride(kind, 2)
+            self.other.ride = Ride(rival.kind, -2)
+        self.key = record_key(kind, rival.kind)
         self.tick = -3*HZ
         self.fraction = 0.
         self.photo = None
+        self.photo_poses = None
         self.done = False
         self.notice, self.until = "", 0.
 
@@ -202,6 +217,9 @@ class Race:
             if t < 0:
                 box = p.box
                 p.rpm = max(box.idle, min(box.redline, p.rpm+box.rev_rate*(1 if gas else -.66)/HZ))
+                if p.ride:
+                    p.ride.step(1/HZ, 0., 0., 0., .72*p.rpm/box.redline if gas else 0.)
+                    o.ride.step(1/HZ, 0., 0., 0., .32)
                 if self.tick == -1:
                     p.start()
                     o.start()
@@ -217,6 +235,8 @@ class Race:
                     # Interpolate both bumpers to the same instant, even for a sub-tick win.
                     tail = t+1/HZ-min(v for v in (p.finish, o.finish) if v)
                     self.photo = tuple(c.x-tail*c.speed for c in (p, o))
+                    if p.ride:
+                        self.photo_poses = tuple(c.ride.frame(x) for c, x in zip((p, o), self.photo))
                 self.done = bool(p.finish and o.finish) or self.tick+1 >= LIMIT*HZ
             self.tick += 1
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/"src"), str(ROOT)]
 from sandboxes.activities.ajvar import shelf
+from sandboxes.activities.sprint.hill import Ride, grade, rise, road
 from sandboxes.activities.sprint.race import Car, Race, RIVALS, TRUCKS, opponents, DISTANCE, HZ, LIMIT
 
 
@@ -21,6 +22,51 @@ def run(rival, fps=60, gas=-.6, change=6300, boost=2):
 
 
 class Sprint(unittest.TestCase):
+    def test_climb(self):
+        self.assertAlmostEqual(rise(DISTANCE), 25.54, delta=.1)
+        for i in range(DISTANCE*4):
+            x = i/4
+            self.assertTrue(.068 <= grade(x) <= .132)
+            self.assertEqual(road(x, 3), road(x, -3))
+        self.assertGreater(abs(road(9, 3)-road(9, 1)), .07)
+        coast = []
+        for x in (38, 113):
+            truck = Car(kind=95, x=x, gear=4, speed=15)
+            truck.drive(0, False, 1.)
+            coast.append(truck.speed)
+        self.assertLess(coast[0], coast[1])
+
+    def test_ride_and_exhaust(self):
+        for kind in TRUCKS:
+            ride = Ride(kind, 2)
+            for step in range(HZ):
+                ride.step(1/HZ, 9+ride.front, 0, 3, 1.)
+            self.assertGreater(abs(ride.roll.value), .003)
+            twist = ride.twist.value
+            for step in range(HZ):
+                ride.step(1/HZ, 9+ride.front, 0, 6, 1.)
+            self.assertGreater(ride.twist.value, twist*1.9)
+            self.assertGreater(len(ride.smoke), 200)
+            for t, x, y, z, side, speed, fuel in ride.smoke:
+                self.assertLess(0, 9+ride.front-x)
+                self.assertLess(9+ride.front-x, 4)
+                self.assertGreater(y-road(x, z), 3.)
+                self.assertGreater(side*(z-2), .75)
+            for step in range(3*HZ):
+                ride.step(1/HZ, 24., 0, 0, 0.)
+            self.assertAlmostEqual(ride.twist.value, 0., places=6)
+            self.assertFalse(ride.smoke)
+
+    def test_old_truck_record(self):
+        data = {"sprint":{"95/96":dict(ms=12345, won=True)}}
+        race = Race(opponents(95)[0], 95)
+        self.assertEqual(race.key, "hill/95/96")
+        while not race.done:
+            race.advance(1/60, race.time>=-.55, race.player.rpm>=2340)
+        self.assertTrue(race.record(data))
+        self.assertEqual(data["sprint"]["95/96"]["ms"], 12345)
+        self.assertEqual(Race(RIVALS[0]).key, "0/5")
+
     def test_heavy_fleet(self):
         data = {}
         for kind in TRUCKS:

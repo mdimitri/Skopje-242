@@ -3,7 +3,8 @@ import math
 import pyray as rl
 
 from sandboxes.runtime.manager import text, box, MILK
-from .race import Race, FLEET, TRUCKS, opponents, LIMIT, DISTANCE
+from .race import Race, FLEET, TRUCKS, opponents, LIMIT, DISTANCE, record_key
+from .hill import grade
 from .sound import Sound
 from .strip import Strip
 
@@ -161,9 +162,9 @@ class Scene:
         pb = book.get(self.race.key, {}).get("ms")
         box(32, 30, 364, 112, INK)
         text("ТЕШКА СМЕНА" if self.kind else "СПРИНТ 242", 55, 34, 52, MILK, "cond", 330)
-        text("СКОПЈЕ   /   242 МЕТРИ", 57, 108, 16, AMBER if self.kind else MINT, True)
+        text("ВОДНО   /   242 М НАГОРНИНА" if self.kind else "СКОПЈЕ   /   242 МЕТРИ", 57, 108, 16, AMBER if self.kind else MINT, True)
         box(787, 30, 461, 112, INK)
-        wins = sum(book.get(f"{self.kind}/{v.kind}", {}).get("won", False) for v in self.rivals)
+        wins = sum(book.get(record_key(self.kind, v.kind), {}).get("won", False) for v in self.rivals)
         title = "ТЕШКА СМЕНА ЗАВРШЕНА" if self.kind else "МААЛСКИ ШАМПИОН"
         text(title+"    3 / 3" if wins==3 else f"ПОБЕДЕНИ    {wins} / 3", 810, 48, 18, AMBER, True)
         text("Личен рекорд    "+(seconds(pb/1000) if pb else "—"), 810, 80, 23, MILK, True, 418)
@@ -188,7 +189,8 @@ class Scene:
         waiting = a.time < 0
         box(30, 24, 1220, 85, INK)
         text("ТЕШКА СМЕНА" if self.kind else "СПРИНТ 242", 54, 36, 36, MILK, "cond", 183)
-        text(f"{min(DISTANCE,int(p.x))} / 242 м", 57, 80, 15, AMBER, True)
+        slope = f"    +{grade(min(p.x,DISTANCE)):.0%}" if self.kind else ""
+        text(f"{min(DISTANCE,int(p.x))} / 242 м"+slope, 57, 80, 15, AMBER, True)
         for car, y, color in ((p, 46, MINT), (a.other, 80, AMBER)):
             text(MODELS[car.kind].upper(), 255, y-9, 15, color, True, 155)
             box(425, y-3, 505, 6, SLATE)
@@ -269,7 +271,7 @@ class Scene:
         box(182, 87, 916, 547, INK)
         text("СПРИНТ 242    /    ПАУЗА", 228, 115, 42, AMBER, "cond")
         for i, (name, action) in enumerate((
-                ("Цел", "Мини 242 м прв за помалку од 24 секунди."),
+                ("Цел", "Искачи 242 м прв за 24 секунди. На угорница губиш брзина." if self.kind else "Мини 242 м прв за помалку од 24 секунди."),
                 ("Пред старт", "Со кратки притискања на W држи %d – %d вртежи." % motor.launch),
                 ("На зелено", "Држи W. Превисоки вртежи ги пролизгуваат гумите."),
                 ("Space", "Смени на %d – %d. Ако задоцниш, сепак смени." % motor.shift),

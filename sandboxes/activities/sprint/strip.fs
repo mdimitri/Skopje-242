@@ -54,7 +54,8 @@ void main(){
         frag=vec4(display(skyCol),1.);
         return;
     }
-    if(eye.z>7. && P.z>5.2 && P.z<9. && P.y>0.) discard;
+    bool hill=sizes.x>6.;
+    if(eye.z>7. && P.z>5.2 && P.z<11. && (hill ? t>-.5 || abs(t+3.)<.1 : P.y>0.)) discard;
     vec3 n=length(N)>.2?normalize(N):normalize(cross(dFdx(P),dFdy(P)));
     if(dot(n,v)<0.) n=-n;
     vec3 c=color.rgb;
@@ -63,8 +64,12 @@ void main(){
     float lampX=mod(P.x+12.,24.)-12.;
     vec3 lamp=vec3(-lampX,6.-P.y,sign(P.z)*6.5-P.z);
     float pool=42./(24.+dot(lamp,lamp));
+    if(hill) pool=0.;
     vec3 emit=vec3(0.);
-    if(t < -2.5) emit=c*3.;
+    if(t < -3.5){
+        float soil=noise(P.xz*1.3)+.4*noise(P.xz*29.);
+        c=mix(vec3(.24,.17,.10),c,smoothstep(.15,.83,soil))*(.62+.48*soil);
+    } else if(t < -2.5) emit=c*3.;
     else if(t < -1.5){
         vec2 cell=q/vec2(1.86,3.);
         vec2 pane=fract(cell);
@@ -82,6 +87,13 @@ void main(){
         float patch=noise(st*.65);
         float rut=abs(abs(abs(P.z)-2.)-(sizes.x>6.?1.05:.71));
         c*=.67+.26*patch+.39*grit-.14*exp(-rut*6.);
+        if(hill){
+            float breakUp=noise(st*9.);
+            float seam=abs(mod(P.x+4.5,17.)-8.5+.43*(abs(P.z)-2.)+.19*(breakUp-.5));
+            float repair=length(vec2((mod(P.x+6.5,31.)-15.5)*.64,abs(P.z)-3.03))+.23*breakUp;
+            c*=1.-.39*(1.-smoothstep(.017,.062,seam))-.28*(1.-smoothstep(.78,.89,repair));
+            c*=.92+uv.y*1.5+.16*breakUp;
+        }
         if(P.z>0. && P.x>sizes.z && P.x<sizes.z+cars.z && rut<.11) c*=.45;
         if(abs(P.z)<.043 || abs(abs(P.z)-4.5)<.09 || abs(P.x)<.072)
             c=mix(c,vec3(.93,.88,.69),smoothstep(.08,.38,grit));
@@ -92,12 +104,19 @@ void main(){
         ao-=.87*max(boxShadow(st-vec2(cars.x,2.),sizes.x),boxShadow(st-vec2(cars.y,-2.),sizes.y));
         ao*=.52+.48*smoothstep(0.,1.1,abs(abs(P.z)-5.35));
         emit+=vec3(.04,.44,1.)*cars.w*exp(-2.*length(st-vec2(cars.x-sizes.x,2.)));
+    } else if(t>11.5){
+        if(sizes.w>.5 || (eye.z>7. && P.z>4.) || (P.z>-5. && P.z<6. && dist<15.)) discard;
+        vec4 leaf=texture(texture0,vec2(t-12.,uv.y));
+        if(leaf.a<.36) discard;
+        c*=leaf.rgb;
+        gloss=0.;
+        n=normalize(n+vec3(0.,1.4,0.));
     } else if(t>7.){
         c*=texture(texture0,vec2(t-10.,uv.y)).rgb;
     } else if(t>.5 && t<3.){
         gloss=t>1.8?.56:.24;
         rough=t>1.8?.08:.18;
-        c*=.84+.16*smoothstep(0.,.48,P.y);
+        c*=.84+.16*smoothstep(0.,.48,P.y-(hill?.1*P.x:0.));
     } else {
         c*=.87+.22*noise(q*22.);
     }
@@ -105,6 +124,12 @@ void main(){
     float diff=max(0.,dot(n,sun));
     vec3 ambient=mix(vec3(.51,.6,.77),vec3(.25,.28,.54),dusk)*(.77+.23*n.y);
     vec3 light=ambient+mix(vec3(1.46,1.18,.92),vec3(.63,.24,.13),dusk)*diff;
+    if(hill){
+        vec2 canopy=P.xz+vec2(-1.16,.76)*P.y;
+        float shade=noise(canopy*.29)+.32*noise(canopy*2.7);
+        light*=.58+.52*smoothstep(.35,.76,shade);
+        light+=vec3(.10,.12,.08);
+    }
     light+=vec3(.94,.88,.77)*pool*dusk*max(0.,dot(n,normalize(lamp)));
     vec3 r=reflect(-v,n);
     float f=pow(1.-clamp(dot(n,v),0.,1.),4.);

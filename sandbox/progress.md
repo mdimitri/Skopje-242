@@ -12,6 +12,8 @@
 
 On the RTX 4070 Laptop GPU, the final hidden runs measured median frame submission of 1.05–1.22 ms at 1280 × 720 and 1.10–1.35 ms at 854 × 480, excluding screenshot frames. These runs used different vehicles and cameras. They measure CPU elapsed time through presentation, not isolated GPU cost. Captures exposed a blocked finish camera, a premature shift hint during wheelspin and a cropped semi. We moved the finish camera, gated the hint and widened the truck views. The strip uses an inferred industrial backdrop, procedural surfaces and approximate shadows. The city cast and vehicle detail remain stylised. Human timing and audio review, a live walk through the city and a wider hardware pass remain open.
 
+The truck course now climbs through a simulated Vodno forest. Recheck using C at launch, at the patched depression at 9 m and during a boosted shift. Finish foliage once obscured the line and transparent exhaust exposed stale HUD text. The revised captures show the bumper, road edge and prompts clearly. The four hidden runs took 4.93–5.14 ms median per frame through presentation, excluding capture frames, with day and dusk split across the two resolutions. Wheel heights follow the surface. Cab springs and frame flex approximate load, with no tyre deformation or individual leaf spring meshes. The closed course leaves the city network untouched. Old flat truck records remain under their original keys.
+
 | Reference | What was verified | Boundary |
 |---|---|---|
 | Catalogue revision `78fdbb57`, Word blob `5af6aa3ffaf85eded2b7edca1eeb072d929d03eb` | 108 numbered headings including 11 within 07, plus 30 photography assignments | Heading numbers are permanent. Assignments are part of 21. |
