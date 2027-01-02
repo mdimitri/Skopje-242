@@ -15,6 +15,7 @@ round: [x, z, radius]: this corner of the outline is round and carries a turret 
 faces: [{"at": [x, z], ...}]: other bays, short, gallery, gable, crest or step (parapet raised by so much) for the wall nearest to that point.
 party: colour of the walls towards the neighbours.
 gable: share of the front under a curved gable.   pilaster: colour of the pilasters.
+lived: coolers and blinds on the yard side too, rain pipes, more on the roof, stair entrances with porch, steps, bench and bin.
 parts: several buildings on one outline. Each has its own keys and takes what lies right of its "cut" line, the last one the rest.
 """
 import json
@@ -31,6 +32,7 @@ from centar_buildings import ROOT, ring
 from centar_facade import Building, Wall
 from centar_gtc import AWNING, METAL, awning, offset, slab
 from centar_ministries import walls
+from centar_stack import plant
 
 COL = dict(white=(238, 236, 230), cream=(232, 220, 192), sand=(214, 198, 166), beige=(222, 206, 180), yellow=(232, 200, 118), ochre=(206, 160, 84),
            peach=(230, 190, 156), pink=(222, 180, 172), rose=(188, 118, 116), red=(178, 62, 52), brick=(178, 98, 70), brown=(128, 92, 70),
@@ -287,6 +289,48 @@ def ground(m, w, plot, i, G, look, rng, side):
                 w.bar(e-.01, e+.01, h[1], h[1]+h[3], .02, .04, look["iron"], ends=False)
 
 
+def entrances(m, plot, room, lanes, look, rng):
+    """Stair entrances on the longest wall away from the shops: glazed door, bell plate, canopy on two posts, steps, bench and bin."""
+    L = [np.hypot(*(b-a)) for a, b in zip(plot.q, plot.q[1:]+plot.q[:1])]
+    shops_ = look["ground"] not in ("windows", "tall", "arches", "blank")
+    ok = [i for i in range(len(L)) if plot.free[i] and L[i] > 5 and room[i] > 3]
+    if not ok:
+        return
+    i = max(ok, key=lambda i: L[i]*(1. if plot.lane[i] != shops_ else .45))
+    w, n = plot.wall(m, plot.q, i), max(1, round(L[i]/17))
+    paint = rng.choice(((196, 66, 52), (54, 96, 140), (70, 118, 84), (176, 180, 178), (206, 160, 70)))
+    for k in range(n):
+        u = w.L*(k+.5)/n
+        y = plot.level(i, u/w.L)
+        if lanes.distance(sh.Point(np.array(w.at(u, 0, 1.7))[[0, 2]])) < 2.6:
+            continue
+        w.bar(u-1.6, u+1.6, y-.6, y+.3, 0, 1.5, (176, 170, 158))
+        for j in range(2):
+            w.bar(u-1.6, u+1.6, y-.6, y+.2-.1*j, 1.5+.32*j, 1.82+.32*j, (164, 158, 146))
+        w.bar(u-1.15, u+1.15, y+.3, y+2.95, 0, .16, shade(look["base"], .8))
+        w.quad(u-1., u+1., y+.34, y+2.75, .17, (62, 78, 86), mat=2, light=m.pane())
+        for e in (-1., -.03, .94):
+            w.bar(u+e, u+e+.06, y+.34, y+2.75, .17, .22, look["door"])
+        for v in (.34, 2.2, 2.7):
+            w.bar(u-1., u+1., y+v, y+v+.06, .17, .22, look["door"], ends=False)
+        w.bar(u+1.2, u+1.42, y+1.35, y+1.85, 0, .04, METAL, mat=1)
+        for a in range(4):
+            w.bar(u+1.24, u+1.38, y+1.42+a*.1, y+1.48+a*.1, .04, .05, (236, 232, 214), ends=False)
+        w.bar(u-1.75, u+1.75, y+2.95, y+3.1, 0, 1.75, paint)
+        w.bar(u-1.7, u+1.7, y+2.86, y+2.95, .05, 1.7, (214, 212, 206))
+        w.bar(u-.2, u+.2, y+2.8, y+2.86, .7, 1.1, (244, 240, 220), light=m.pane())
+        for e in (-1.5, 1.42):
+            w.bar(u+e, u+e+.08, y+.3, y+2.86, 1.38, 1.46, paint, mat=1)
+            w.bar(u+e, u+e+.05, y+1.15, y+1.2, .1, 1.4, paint, mat=1)
+        if u+4.2 < w.L:
+            w.bar(u+2.2, u+3.9, y+.36, y+.43, .25, .7, (126, 84, 50))
+            w.bar(u+2.2, u+3.9, y+.55, y+.85, .2, .25, (126, 84, 50))
+            for e in (2.35, 3.65):
+                w.bar(u+e, u+e+.1, y-.5, y+.36, .28, .66, (150, 146, 138))
+        if u > 3.2:
+            w.bar(u-2.6, u-2.2, y-.4, y+.75, .2, .55, (70, 104, 78))
+
+
 def mansard(m, q, free, top, look, rng):
     """Steep slate storey with dormers behind the cornice."""
     slate, inner = look["slate"], offset(q, -1.25)
@@ -355,11 +399,11 @@ def build(way, spec, near, lanes):
             q, s = rounded(q, *s["round"], 3), {**s, "turret": s["round"]}
         if "chamfer" in s:
             q = rounded(q, *s["chamfer"])
-        block(m, s, Plot(q, sh.union_all(others), lanes, base, spec.get("street", 13.)), sh.union_all(others), rng, extra)
+        block(m, s, Plot(q, sh.union_all(others), lanes, base, spec.get("street", 13.)), sh.union_all(others), rng, extra, lanes)
     m.write(spec.get("name", f"osm_{way}_Skopje"), spec.get("title", "Скопје"), noSkirt=True, **extra)
 
 
-def block(m, spec, plot, near, rng, extra):
+def block(m, spec, plot, near, rng, extra, lanes):
     q, n, floors = plot.q, len(plot.q), spec["floors"]
     wall = col(spec["wall"])
     frames = dict(white=(236, 236, 232), dark=(62, 66, 70), wood=(104, 70, 44), steel=(150, 154, 156))
@@ -432,7 +476,7 @@ def block(m, spec, plot, near, rng, extra):
                 if f == 0 and kind == "b" and jut and side:
                     kind = "W"
                 look2 = {**look, "wall": look["second"]} if spec.get("check") and (f+j) % 2 or spec.get("stripe") and kind in spec["stripe"] else look
-                bay(m, w, kind, a, b, v, F, look2, rng, room[i]-out[i], side)
+                bay(m, w, kind, a, b, v, F, look2, rng, room[i]-out[i], side or spec.get("lived"))
             if spec.get("band"):
                 w.bar(0, w.L, v-.16, v+.1, 0, .1, col(spec["band"]), ends=False)
         if attic:
@@ -465,6 +509,8 @@ def block(m, spec, plot, near, rng, extra):
                 k = 1+.22/r
                 m.face([w.at(u0, y0, -.35), w.at(u1, y1, -.35), w.at(u1, top-.2, -.35), w.at(u0, top-.2, -.35)], shade(wall, .85), (-w.n[0], 0, -w.n[1]))
                 w.prism([(u0, y0), (c+(u0-c)*k, y0+.2), (c+(u1-c)*k, y1+.2), (u1, y1)], -.35, .24, white)
+        for u in np.arange(.35, w.L, 13.) if spec.get("lived") and w.L > 4 else ():
+            w.bar(u-.05, u+.05, min(plot.ground[i])-.1, top, .0, .1, (172, 174, 172), ends=False, mat=1)
         if look["trim"]:
             w.cornice(top-.3, [(.14, .1), (.16, .26), (.1, .4)], look["trim"])
     spec = whole
@@ -483,6 +529,11 @@ def block(m, spec, plot, near, rng, extra):
         slab(m, q3, top+F, top+F+.18, GRAVEL)
     else:
         flat_roof(m, ringed, top, rng, wall)
+    if spec.get("lived"):
+        entrances(m, plot, room, lanes, look, rng)
+        if kind in ("flat", "set"):
+            p = sh.Polygon(q2).buffer(0 if kind == "flat" else -2.2)
+            plant(m, p, top+(.03 if kind == "flat" else F+.18), rng, int(p.area/45), wall)
     if "turret" in spec:
         turret(m, ringed, top, look, *spec["turret"])
 
@@ -492,7 +543,7 @@ def town(only=()):
     specs = {int(k): v for k, v in json.loads((ROOT / "tools/centar_town.json").read_text(encoding="utf-8")).items()}
     rows = json.loads((ROOT / "data/osm/buildings.json").read_text(encoding="utf-8"))["elements"]
     P = {e["id"]: sh.Polygon([geo.project(p["lat"], p["lon"]) for p in e["geometry"]]).buffer(0) for e in rows if len(e.get("geometry", ())) > 3}
-    box = sh.box(-250, -1150, 1300, 750)
+    box = sh.box(-250, -1150, 1750, 1100)
     P = {k: p for k, p in P.items() if p.intersects(box)}
     roads = json.loads((ROOT / "data/osm/roads.json").read_text(encoding="utf-8"))["elements"]
     R = [sh.LineString([geo.project(p["lat"], p["lon"]) for p in e["geometry"]]) for e in roads if len(e.get("geometry", ())) > 1]
