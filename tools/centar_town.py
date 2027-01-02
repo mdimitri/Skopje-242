@@ -122,11 +122,11 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
     if kind == "e":
         d, e = min(.9, deep-.4), min(.75, s*.25)
         P = [np.array(w.at(u, 0, o))[[0, 2]] for u, o in ((a+.1, 0), (a+.1+e, d), (b-.1-e, d), (b-.1, 0))]
-        inside = np.array(w.at(c, 0, -3))[[0, 2]]
+        front = np.array(w.at(c, 0, 30))[[0, 2]]
         w.wall(v, v+F, [], wall, a, a+.1)
         w.wall(v, v+F, [], wall, b-.1, b)
         for k, (p, q) in enumerate(zip(P, P[1:])):
-            g = Wall(m, p, q, inside)
+            g = Wall(m, p, q, front)
             hole = (g.L/2, v+look["sill"], max(.5, g.L-(.7 if k == 1 else .4)), F-look["sill"]-.5, False)
             g.wall(v, v+F, [hole], wall, depth=.16)
             g.window(hole, .14, cols=2 if k == 1 else 1, rows=(.7,), frame=frame)
@@ -325,7 +325,7 @@ def turret(m, q, top, look, x, z, r):
     R, H = r*.72, 5.2
     low = ring8(R, top)
     for a, b in zip(low, low[1:]+low[:1]):
-        w = Wall(m, np.array(a)[[0, 2]], np.array(b)[[0, 2]], c)
+        w = Wall(m, np.array(a)[[0, 2]], np.array(b)[[0, 2]], np.add(a, b)[[0, 2]]-c)
         hole = (w.L/2, top+3., min(1.1, w.L-.6), 1.6, False)
         w.wall(top-.1, top+H, [hole], look["wall"], depth=.16)
         w.window(hole, .14, cols=2, rows=(), frame=look["frame"])
