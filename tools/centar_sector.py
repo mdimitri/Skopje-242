@@ -157,14 +157,15 @@ def pool():
     for i, (u, side, s) in enumerate(((12, 0, -1), (U-20, 0, -1), (U*.5, None, 1))):
         v = 0 if side == 0 else max(f.back(p)[1] for p in q)
         w = Wall(m, f(u, v), f(u+9, v), out=f(u+4, v+60*s))
-        n = math.ceil((T+1)/.17)
+        low = .9 if side == 0 else 2.8                      # the ground behind lies deeper
+        n = math.ceil((T+low+.1)/.17)
         x0 = 0. if w.t @ f.t > 0 else 9.
         for k in range(n):
             e = x0+(k*.3 if x0 == 0 else -k*.3)
-            w.bar(min(e, e+(.3 if x0 == 0 else -.3)), max(e, e+(.3 if x0 == 0 else -.3)), -1.2, T-(n-k-1)*(T+.9)/n, .2, 2.8, BETON)
+            w.bar(min(e, e+(.3 if x0 == 0 else -.3)), max(e, e+(.3 if x0 == 0 else -.3)), -low-.3, T-(n-k-1)*(T+low)/n, .2, 2.8, BETON)
         for d in .25, 2.75:
             a, b = w.at(x0, .0, d), w.at(x0+(n*.3 if x0 == 0 else -n*.3), T+.9, d)
-            m.pipe((a[0], .2, a[2]), (b[0], T+.95, b[2]), .1, .1, PIPE, n=8, mat=1)
+            m.pipe((a[0], 1.1-low, a[2]), (b[0], T+.95, b[2]), .1, .1, PIPE, n=8, mat=1)
     w = Wall(m, q[0], q[2], out=f(U/2, -60))
     w.text("ОЛИМПИСКИ БАЗЕН", w.L*.3, T-.72, .9, .16, .3, INDIGO, light=m.pane())
     m.write("osm_38001297_Olympic_Pool", "Олимписки базен - Центар")
@@ -457,13 +458,15 @@ def culture():
             m.block(cx+.2*math.cos(a), .85, cz+.2*math.sin(a), .05, .45, .42, (178, 40, 40), yaw=a)
             for s, t in (-.17, -.17), (.17, -.17), (.17, .17), (-.17, .17):
                 m.pipe((cx+s, .38, cz+t), (cx+s, .83, cz+t), .015, .015, STEEL, n=3)
-    # forecourt: stone terrace with four broad steps on two sides, the basin with the planet, cypresses
+    # forecourt: stone terrace with broad steps down to the street, which falls to the east, the basin with the planet, cypresses
     terrace = sh.Polygon([(1208.6, 106.6), (1271, 103.6), (1272.5, 121.), (1262, 126.), (1209, 127.6)]).difference(site.buffer(.02))
-    for k in range(3, -1, -1):
-        t = terrace.buffer(.36*k, join_style="mitre").difference(site.buffer(.02))
+    N = 13
+    terrace = terrace.difference(sh.LineString([(1303.3, 117.6), (1246.6, 136.9), (1139.6, 170.)]).buffer(4.3+.32*N))
+    for k in range(N, -1, -1):
+        t = terrace.buffer(.32*k, join_style="mitre").difference(site.buffer(.02))
         for p in sh.get_parts(t):
             if p.area > 1:
-                plate(m, p, -1.3, .42-.14*k, (182, 176, 162) if k else (172, 168, 158), edge=(196, 190, 176))
+                plate(m, p, -2.6, .42-.15*k, (182, 176, 162) if k else (172, 168, 158), edge=(196, 190, 176))
     for a, b in ((1225, 121.3), (1268, 119.5)), ((1214, 125), (1262, 123)):
         for s in np.linspace(0, 1, 30):
             p = np.add(a, np.subtract(b, a)*s)
@@ -473,7 +476,7 @@ def culture():
     plate(m, oct_.difference(oct_.buffer(-.45)), .1, .95, (190, 184, 168))
     plate(m, oct_.buffer(-.4), .3, .55, (74, 84, 52))
     globe(m, cx, .45, cz, 1.75, 1.3)
-    for x, z, h in (1228, 124.5, 2.6), (1230.4, 126, 3.1), (1219, 126.4, 2.4), (1265.5, 121.7, 2.8):
+    for x, z, h in (1228, 123.5, 2.6), (1230.4, 124.6, 3.1), (1219, 125.6, 2.4), (1264.5, 117.5, 2.8):
         m.turned(x, z, [(.1, -.8), (.55, .45), (.62, 1.1), (.42, h*.72), (.05, h)], (52, 86, 44), n=9)
         for k in range(26):
             a, y = rng.uniform(0, math.tau), rng.uniform(.4, h*.8)

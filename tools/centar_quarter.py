@@ -156,10 +156,10 @@ class Open(Signs):
         super().write(name, self.ring, title)
 
 
-def canopy(way, name, h, col, posts=3.6, slab=.35):
-    """Porch on thin columns that people walk through."""
+def canopy(way, name, h, col, posts=3.6, slab=.35, house=False):
+    """Porch on thin columns that people walk through. house: the game has a closed house on this outline, which goes."""
     q = ring(way)
-    m, p = Open(q), sh.Polygon(q)
+    m, p = (Building if house else Open)(q), sh.Polygon(q)
     plate(m, p, h, h+slab, col, edge=WHITE)
     lid(m, p, h-.01, PALE, -1)
     for a, b, o in edges(p):
@@ -173,7 +173,12 @@ def canopy(way, name, h, col, posts=3.6, slab=.35):
     c = p.centroid
     for d in -2.4, 2.4:
         m.block(c.x+d, h-.08, c.y, .5, .07, .5, (236, 232, 214), light=m.pane())
-    m.write(name, "Покриен влез")
+    if house:
+        m.base = float(np.mean([river.W.ground_y(*c) for c in q]))
+        x, z = q[0]
+        m.write(name, "Покриен влез", noSkirt=True, walls=[[x-.1, z-.1], [x+.1, z-.1], [x+.1, z+.1], [x-.1, z+.1]])
+    else:
+        m.write(name, "Покриен влез")
 
 
 # ------------------------------------------------------------------------------------------ institutes
@@ -214,7 +219,8 @@ def literature():
     w, c = entrance(m, site, (1309, -32), None, 5.6, canopy=False, flag=False)
     w.text("ИНСТИТУТ ЗА МАКЕДОНСКА ЛИТЕРАТУРА", w.L/2, lv[3]+.14, .46, .05, .12, (60, 60, 64), light=m.pane())
     m.write("osm_35868192_Literature_Institute", "Институт за македонска литература")
-    canopy(1496318362, "osm_1496318362_Literature_Porch", 3.3, CONC)
+    canopy(1496318362, "osm_1496318362_Literature_Porch", 3.3, CONC, house=True)
+    canopy(413079577, "osm_413079577_Sector", 3., CONC, house=True)
 
 
 # ------------------------------------------------------------------------------------------ offices
